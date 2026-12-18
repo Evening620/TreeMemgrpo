@@ -1,0 +1,1 @@
+Implement the given algorithm once in Python 3. Preserve the supplied function signature or use standard input and output as specified. Return only a complete first implementation, with no test harness. If the design is incomplete, return NEED_DESIGN. Do not debug earlier code.

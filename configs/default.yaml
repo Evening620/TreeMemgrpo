@@ -1,0 +1,23 @@
+seed: 42
+domain: math
+name: D
+method: eah
+data: data
+output: outputs
+checkpoints: checkpoints
+logs: logs
+models: models
+results: results
+split_seed: 1729
+fractions: [0.7, 0.15, 0.075]
+datasets:
+  math: Maxwell-Jia/MATH
+  aime: opencompass/AIME2025
+  code: agentica-org/DeepCoder-Preview-Dataset
+  revision: main
+sandbox: {image: treemem-sandbox:1, timeout: 10, cpu: 4, memory: 768m, output: 65536, pids: 32, patch_limit: 32}
+alf: {python: .venv-alf/bin/python, root: data/alfworld, steps: 50, stagnation: 2}
+workflow: []
+weak: ''
+distractor: false
+search: {steps: 12, tasks: 24, samples: 4, confidence: 0.6}

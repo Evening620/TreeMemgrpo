@@ -1,0 +1,1 @@
+Choose one eligible command ID from the same snapshot. Prefer progress toward an unmet prerequisite, then information gain over repeated exploration. Return only the chosen ID or NONE if the set is empty. Do not invent, rewrite, validate or execute a command.

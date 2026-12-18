@@ -1,0 +1,1 @@
+Select an existing submission ID using the common trusted test matrix. Discard compile failures, maximize passed cases, then prefer fewer timeouts and lower measured runtime. Return only one ID or NONE if none compile. Do not invent tests, infer hidden results or modify any program.

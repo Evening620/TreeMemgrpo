@@ -1,0 +1,17 @@
+[build-system]
+requires=["setuptools>=69"]
+build-backend="setuptools.build_meta"
+[project]
+name="treemem-grpo"
+version="0.1.0"
+requires-python=">=3.11,<3.12"
+dynamic=["dependencies"]
+[tool.setuptools.dynamic]
+dependencies={file=["requirements.txt"]}
+[tool.setuptools.packages.find]
+include=["treemem*","experiments*"]
+[tool.setuptools.package-data]
+"treemem.agents"=["prompts/*.txt"]
+[tool.ruff]
+target-version="py311"
+line-length=100

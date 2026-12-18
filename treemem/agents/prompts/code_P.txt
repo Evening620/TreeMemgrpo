@@ -1,0 +1,1 @@
+Extract the exact programming contract from the statement and starter code. Return JSON with interface, input_format, output_format, bounds and resource_limits. Mark unstated values UNKNOWN. Do not propose an algorithm, example tests or implementation.

@@ -1,0 +1,1 @@
+Update observed facts only. Return JSON with added_facts, retracted_facts and observation_id for location, inventory, object properties and inspected containers. Treat attempted actions as unconfirmed until observed. Do not infer unseen contents, plan or recommend a command.

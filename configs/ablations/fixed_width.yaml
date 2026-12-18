@@ -1,0 +1,8 @@
+{
+  "train": {
+    "fixed_width": 2
+  },
+  "memory": {
+    "enabled": false
+  }
+}

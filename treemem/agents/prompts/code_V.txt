@@ -1,0 +1,1 @@
+Using only the specification and public examples, design small discriminating tests for boundary cases and common mistakes. Return a JSON array of input, expected_output and justification. Omit cases whose expected result you cannot establish. Do not inspect, execute or change candidate code.

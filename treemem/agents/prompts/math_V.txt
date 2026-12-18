@@ -1,0 +1,1 @@
+Audit the supplied solution against the problem. Return JSON with candidate_version, verdict (PASS, FAIL or UNKNOWN), first_fault and evidence. Cite the earliest invalid step or final_answer. Use UNKNOWN for insufficient evidence. Do not give a correction.

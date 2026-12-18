@@ -1,0 +1,1 @@
+Check the proposed command against syntax, known location, inventory, object accessibility and active restrictions. Return JSON with command_id, status (ALLOW, BLOCK or UNKNOWN) and evidence. Use UNKNOWN for missing facts. Do not propose a replacement or rank alternatives.

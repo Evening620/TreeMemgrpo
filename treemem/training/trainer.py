@@ -1,0 +1,298 @@
+import copy
+import random
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.distributed as dist
+from accelerate import PartialState
+from torch.utils.tensorboard import SummaryWriter
+
+from treemem.config import digest, record, seed_all
+from treemem.datasets.splits import Split
+from treemem.memory.failures import FailurePool, all_wrong, use_failure_pool
+from treemem.memory.library import discover, screen
+from treemem.memory.validation import validate
+from treemem.runtime import Runtime
+from treemem.training.checkpoint import identity, load, path, save
+from treemem.training.loss import loss
+from treemem.tree.explore import Explorer
+
+
+def gather(obj):
+    if not dist.is_initialized():
+        return [obj]
+    result = [None] * dist.get_world_size()
+    dist.all_gather_object(result, obj)
+    return result
+
+
+def broadcast(obj):
+    payload = [obj]
+    if dist.is_initialized():
+        dist.broadcast_object_list(payload, src=0)
+    return payload[0]
+
+
+def update(r, groups, opt, sched, scaler, world):
+    c, t = r.c, r.c.train
+    totals = []
+    for _ in range(1 if c.method == "puppeteer" else t.epochs):
+        opt.zero_grad(set_to_none=True)
+        for i in range(0, len(groups), t.batch):
+            for roots in groups[i : i + t.batch]:
+                if any(
+                    n.decision and n.decision.version != r.lib.version
+                    for root in roots
+                    for n in root.walk()
+                ):
+                    raise ValueError("memory drift")
+                with torch.autocast(
+                    world.device.type,
+                    dtype=torch.bfloat16 if t.mixed == "bf16" else torch.float16,
+                    enabled=t.mixed != "no",
+                ):
+                    objective, h = loss(roots, r.net, c)
+                scaler.scale(objective / len(groups)).backward()
+                totals.append([float(objective.detach()), float(h)])
+        if t.distributed and world.num_processes > 1:
+            for p in r.net.parameters():
+                dist.all_reduce(p.grad)
+                p.grad.div_(world.num_processes)
+        scaler.unscale_(opt)
+        norm = torch.nn.utils.clip_grad_norm_(
+            r.net.parameters(), t.grad_clip, error_if_nonfinite=True
+        )
+        scaler.step(opt)
+        scaler.update()
+        sched.step()
+    return dict(
+        loss=float(np.mean([x[0] for x in totals])),
+        entropy=float(np.mean([x[1] for x in totals])),
+        grad=float(norm),
+    )
+
+
+def train(c, resume):
+    from datetime import timedelta
+
+    state = PartialState(timeout=timedelta(hours=24))
+    seed_all(c.seed)
+    pooled = use_failure_pool(c.memory)
+    failures = FailurePool() if pooled and state.is_main_process else None
+    train_set, dev = Split(c, "train"), Split(c, "dev")
+    validation = None if pooled else Split(c, "validation")
+    start = time.monotonic()
+    r = Runtime(c, train_set, state.device)
+    t = c.train
+    log = Path(c.logs) / c.domain / c.name / str(c.seed)
+    if len(set(gather(digest(identity(r))))) != 1:
+        raise ValueError("rank config drift")
+    if state.is_main_process:
+        writer = SummaryWriter(str(log))
+        record(
+            log / "stages.jsonl",
+            stage="warmup",
+            seconds=time.monotonic() - start,
+            **identity(r),
+            **dict(r.meter),
+        )
+    if dist.is_initialized():
+        for p in r.net.parameters():
+            dist.broadcast(p.data, 0)
+    opt = torch.optim.AdamW(r.net.parameters(), lr=t.lr, weight_decay=t.weight_decay)
+    epochs = 1 if c.method == "puppeteer" else t.epochs
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, t.rounds * epochs)
+    scaler = torch.amp.GradScaler("cuda", enabled=t.mixed == "fp16")
+    sampler = random.Random(c.seed)
+    step = global_step = 0
+    history = t.history
+    if resume:
+        ck = load(r, resume=(opt, sched, sampler, scaler))
+        step, history, global_step = ck["step"], ck["history"], ck["global_step"]
+        if failures is not None:
+            failures = ck["failure_pool"]
+            if (
+                not isinstance(failures, FailurePool)
+                or not set(failures.entries) <= train_set.tasks.keys()
+            ):
+                raise ValueError("missing or invalid training failure pool")
+        del ck
+    elif path(c).exists():
+        raise FileExistsError("use --resume or a new name")
+    size = t.batch * t.accumulate
+    if size % state.num_processes:
+        raise ValueError("global batch must divide evenly across workers")
+    for step in range(step + 1, t.rounds + 1):
+        keys = sampler.sample(sorted(train_set.tasks), size)
+        r.switch(train_set)
+        r.net.eval()
+        old = copy.deepcopy(r.net).requires_grad_(False)
+        current = r.net
+        r.net = old
+        local = []
+        for task in keys[state.process_index :: state.num_processes]:
+            seed_all(int(digest([c.seed, step, task])[:8], 16))
+            r.meter.reset(t.tree_calls, t.tokens)
+            begin = time.perf_counter()
+            if state.device.type == "cuda":
+                ev = torch.cuda.Event(enable_timing=True)
+                ev.record()
+            roots = Explorer(r).sample(r.start(task), history)
+            metrics = dict(r.meter)
+            metrics["recommendations"] = r.meter.events
+            metrics["leaf_rewards"] = [
+                n.value for root in roots for n in root.walk() if not n.edges
+            ]
+            metrics.update(
+                duplicate_rate=r.meter["duplicates"] / max(1, r.meter["draws"]),
+                stop_probability=r.meter["stop_sum"] / max(1, r.meter["routes"]),
+                disagreement_rate=r.meter["disagreement"] / max(1, r.meter["routes"]),
+                path_costs=[n.state.cost for root in roots for n in root.walk() if not n.edges],
+            )
+            if state.device.type == "cuda":
+                end = torch.cuda.Event(enable_timing=True)
+                end.record()
+                end.synchronize()
+                metrics["gpu_elapsed"] = ev.elapsed_time(end) / 1000
+            adv = [
+                e.advantage for root in roots for n in root.walk() for e in n.edges if e.index >= 0
+            ]
+            value = float(np.mean([root.value for root in roots]))
+            metrics.update(
+                task=task,
+                seconds=time.perf_counter() - begin,
+                value=value,
+                all_wrong=int(all_wrong(metrics["leaf_rewards"])),
+                variance=float(np.var(adv)) if adv else 0.0,
+                version=r.lib.version,
+            )
+            local.append((roots, metrics))
+        r.net = current.train()
+        del old
+        if t.distributed:
+            groups = [item[0] for item in local]
+        else:
+            groups = [roots for rank in gather([x[0] for x in local]) for roots in rank]
+        begin = time.monotonic()
+        if t.distributed or state.is_main_process:
+            stats = update(r, groups, opt, sched, scaler, state)
+        if not t.distributed and state.num_processes > 1:
+            for p in r.net.parameters():
+                dist.broadcast(p.data, 0)
+        global_step += epochs
+        update_seconds = time.monotonic() - begin
+        rows = sum(gather([x[1] for x in local]), [])
+        history = float(np.mean([x["value"] for x in rows]))
+        begin = time.monotonic()
+        found = sum(
+            gather(
+                [
+                    obs
+                    for roots, row in local
+                    if not pooled or not row["all_wrong"]
+                    for obs in discover(roots, c.memory)
+                ]
+                if c.memory.enabled
+                else []
+            ),
+            [],
+        )
+        refresh = c.memory.enabled and step % c.memory.every == 0
+        if state.is_main_process:
+            for row in rows:
+                record(log / "trees.jsonl", step=step, **row)
+            if failures is not None:
+                failures.observe(rows, step, train_set.tasks)
+            for macro, adv, cost, snapshot in found:
+                if macro.id not in r.lib.items:
+                    r.lib.observations.setdefault(macro.roles, []).append(
+                        (
+                            adv,
+                            cost,
+                            snapshot
+                            if c.memory.rule in ("manual", "frequency")
+                            else {"task": snapshot["task"]},
+                        )
+                    )
+            proposals = screen(r.lib, c.memory, c.manual) if refresh else []
+            failure_batch = None
+            if failures is not None:
+                stats["pool_size"] = len(failures.entries)
+                stats["all_wrong"] = sum(x["all_wrong"] for x in rows)
+                if refresh:
+                    reason = ""
+                    if not proposals:
+                        reason = "no_candidates"
+                    elif len(failures.entries) < c.memory.min_tasks:
+                        reason = "insufficient_pool"
+                        proposals = []
+                    else:
+                        failure_batch = failures.sample(c.memory.validation_size, step, c.seed)
+                    stats["pool_sampled"] = len(failure_batch or {})
+                    record(
+                        log / "failure_pool.jsonl",
+                        step=step,
+                        size=len(failures.entries),
+                        sample_count=stats["pool_sampled"],
+                        sampled=failure_batch or {},
+                        skipped=reason,
+                        version=r.lib.version,
+                    )
+            screening = time.monotonic() - begin
+            r.net.eval()
+            if proposals:
+                begin = time.monotonic()
+                if failure_batch is not None:
+                    subset = list(failure_batch)
+                else:
+                    r.switch(validation)
+                    subset = random.Random(c.seed + step).sample(
+                        sorted(validation.tasks),
+                        min(len(validation.tasks), c.memory.validation_size),
+                    )
+                r.meter.reset()
+                seed_all(c.seed + step)
+                r.lib, decisions = validate(
+                    r, subset, proposals, log / "pairs" / str(step), failure_batch=failure_batch
+                )
+                stats["registered"] = sum(row["accepted"] for row in decisions)
+                for x in decisions:
+                    record(log / "memory.jsonl", step=step, **x)
+                for a in r.lib.items.values():
+                    r.lib.observations.pop(a.roles, None)
+                record(
+                    log / "stages.jsonl",
+                    stage="validation",
+                    source=decisions[0]["source"] if decisions else c.memory.validation_source,
+                    step=step,
+                    seconds=time.monotonic() - begin,
+                    **dict(r.meter),
+                )
+            if t.dev_every and step % t.dev_every == 0:
+                from treemem.inference.evaluate import evaluate_one
+
+                r.switch(dev)
+                scores = [evaluate_one(r, k)["score"] for k in sorted(dev.tasks)[: t.dev_size]]
+                stats["dev"] = float(np.mean(scores))
+            r.switch(train_set)
+            stats.update(
+                value=history,
+                size=len(r.lib.items),
+                candidates=len(proposals),
+                screening=screening,
+                update=update_seconds,
+                sampling=sum(x["seconds"] for x in rows),
+            )
+            record(log / "rounds.jsonl", step=step, **stats)
+            for key, v in stats.items():
+                writer.add_scalar(key, v, step)
+            writer.flush()
+            save(r, opt, sched, step, history, sampler, global_step, scaler, failure_pool=failures)
+        if refresh:
+            r.lib = broadcast(r.lib)
+        state.wait_for_everyone()
+    if state.is_main_process:
+        writer.close()
+    r.world.close()

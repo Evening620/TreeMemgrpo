@@ -1,0 +1,1 @@
+Propose exactly one ALFWorld command for the current observation. Use the supplied grammar, grounded entity names and known IDs. Respect active recovery constraints. Return one command line or NO_PROPOSAL if none is grounded. Do not execute it, predict success or give alternatives.

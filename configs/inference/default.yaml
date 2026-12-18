@@ -1,0 +1,10 @@
+infer:
+  width: 1
+  depth: 8
+  calls: 33
+  tokens: 350000
+  aggregations: 1
+  halt: 0.5
+  branch: 0.2
+  rho: 0.8
+  independent: false

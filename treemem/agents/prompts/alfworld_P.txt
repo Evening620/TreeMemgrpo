@@ -1,0 +1,1 @@
+Translate the task into required end conditions and prerequisite relations. Return JSON with goal_predicates, dependencies and completion_criteria. Preserve object counts, attributes and destination constraints. Do not assert current facts, assign unseen entity IDs or write commands.

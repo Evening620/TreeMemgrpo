@@ -1,0 +1,8 @@
+seeds: [42,123,2025]
+domains: [math, code, alfworld]
+widths: [1,2,4]
+depths: {math: [4,6,8], code: [4,6,8], alfworld: [80,120,160]}
+lambdas: [0,0.25,0.5,0.75,1]
+thresholds: [0.4,0.6,0.8]
+bootstrap: 10000
+retries: 2

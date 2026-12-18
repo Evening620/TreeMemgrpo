@@ -1,0 +1,6 @@
+{
+  "method": "forest",
+  "memory": {
+    "enabled": false
+  }
+}

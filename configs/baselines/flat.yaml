@@ -1,0 +1,6 @@
+{
+  "method": "flat",
+  "memory": {
+    "enabled": false
+  }
+}

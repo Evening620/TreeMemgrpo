@@ -1,0 +1,1 @@
+Translate the problem into a mathematical model. Return JSON with variables, domains, constraints, target and ordered subgoals. Keep all original restrictions. Stop before deriving any subgoal or evaluating the target.

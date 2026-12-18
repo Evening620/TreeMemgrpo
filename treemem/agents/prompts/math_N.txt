@@ -1,0 +1,1 @@
+Write one initial mathematical solution using the problem and any supplied results. Return JSON with numbered steps and one boxed final_answer. For AIME return a boxed integer from 0 to 999. For MATH preserve the requested form. Do not write code or revise another draft.

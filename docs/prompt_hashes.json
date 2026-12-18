@@ -1,0 +1,20 @@
+{
+  "treemem/agents/prompts/math_P.txt": "127485c47b04a624bbbd2ca2ce5abadf00afc391ac8f6c03840e03f95143df75",
+  "treemem/agents/prompts/math_N.txt": "e0229c56ce8b4cc335fceb83560d991da2b9d8224c37e344c1cc108373a74d76",
+  "treemem/agents/prompts/math_C.txt": "e21fe0c1d847fa78a688a96a5466fb43090705049122cc35a790b0dd9420f650",
+  "treemem/agents/prompts/math_V.txt": "f9140e01d7391447c0aa98b7355140e786dea6c746379d37ffd8b19307e4cd0d",
+  "treemem/agents/prompts/math_R.txt": "3d2cbf772333813a33cd794f2e8fc3d31a0f02d3a645e7f7df6b3eff5f96d739",
+  "treemem/agents/prompts/math_Agg.txt": "c0c09b4eb57d36fcc2d5fdb419ee45003caff2236fa11714ad2b2aae4932c3d3",
+  "treemem/agents/prompts/code_P.txt": "dd2b2b03df4b17978c1ae71ca19e4f2d95e1f55dd216ff3f2af172c92deb2d00",
+  "treemem/agents/prompts/code_N.txt": "ee1617a9a449e9675812d1a45e728c93f03f7e5a40c012765f6a989751c80192",
+  "treemem/agents/prompts/code_C.txt": "1b541a76628f6182a62c3f2cb6430ab98620b453a44328d417ac4a3945552723",
+  "treemem/agents/prompts/code_V.txt": "7cfe2e50afcb1635a0aa7cc2591fa565f9ab3eec3c4312594f4760150c282e1b",
+  "treemem/agents/prompts/code_R.txt": "aabc8ce273ea1be6b7175e5f3faeccef795a2ef0408ada6fd36b5da370ce25cc",
+  "treemem/agents/prompts/code_Agg.txt": "ed9f4e0140da6430dd2b397411912937c9e2ee3a8ca3a2fe066ba0246680066e",
+  "treemem/agents/prompts/alfworld_P.txt": "9ab2a163b9bc99f86d8a8440266ca6d373ec838cc71dcae750a712c348c58d61",
+  "treemem/agents/prompts/alfworld_N.txt": "09a5c5e830ee0871dddbccc877cd4b45cfbf52e7841c5cb970cc5f87ca28f658",
+  "treemem/agents/prompts/alfworld_C.txt": "1c8a28079c7336eb9622e10a04486d6d206f2874f4de7acac800ac8cc40c8c13",
+  "treemem/agents/prompts/alfworld_V.txt": "be6feebc344bb7d3f2f122f409fe3fb183169cee8cd3462ca74f94c8ad89dd50",
+  "treemem/agents/prompts/alfworld_R.txt": "44981b148084beca207a25cfe0266fb87c13e2c147c12370a4baa025a17f3bf9",
+  "treemem/agents/prompts/alfworld_Agg.txt": "a16bc181c593e9b4d1b6ca7622e1b579491405dbfc493909b14374207444ec08"
+}

@@ -1,0 +1,7 @@
+compute_environment: LOCAL_MACHINE
+distributed_type: MULTI_GPU
+num_machines: 1
+machine_rank: 0
+num_processes: 2
+mixed_precision: "no"
+use_cpu: false

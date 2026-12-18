@@ -1,0 +1,1 @@
+Select one existing candidate ID. Exclude confirmed failures, prefer supported derivations, then use agreement among equivalent answers to break ties. Return only the selected ID or NONE if all failed. Do not calculate a new answer, edit a derivation or produce a new verdict.

@@ -1,0 +1,3 @@
+domain: math
+workflow: [P,N,V,R,V]
+manual: [[P,N],[R,V]]

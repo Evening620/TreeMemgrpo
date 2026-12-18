@@ -1,0 +1,8 @@
+{
+  "memory": {
+    "rule": "frequency"
+  },
+  "train": {
+    "disagreement": false
+  }
+}

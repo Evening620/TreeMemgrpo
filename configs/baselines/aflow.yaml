@@ -1,0 +1,6 @@
+{
+  "method": "aflow",
+  "memory": {
+    "enabled": false
+  }
+}

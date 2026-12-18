@@ -1,0 +1,1 @@
+Design one algorithm that meets the stated constraints. Return JSON with method, invariant, correctness_argument, time_complexity and space_complexity. Explain the critical update rule in words. Do not write executable code, test cases or an I/O parser.

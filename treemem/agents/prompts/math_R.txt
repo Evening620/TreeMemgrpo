@@ -1,0 +1,1 @@
+Patch only the cited fault and its dependent steps in the named version. Return JSON with candidate_version and replacements keyed by step ID or final_answer. Preserve boxed answer formatting. Return RESTART_REQUIRED if a new strategy is needed. Never rewrite unrelated steps.

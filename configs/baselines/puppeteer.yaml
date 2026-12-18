@@ -1,0 +1,6 @@
+{
+  "method": "puppeteer",
+  "memory": {
+    "enabled": false
+  }
+}

@@ -1,0 +1,1 @@
+Repair the reported compile error or reproducible failing case in the supplied program. Return only a minimal unified diff against the given version, or NEED_REDESIGN if a local repair is insufficient. Preserve the interface. Do not change tests, hard-code answers or submit a full replacement.

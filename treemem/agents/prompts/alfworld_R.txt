@@ -1,0 +1,1 @@
+Analyze the observed failure or repeated no-progress attempt. Return JSON with failed_assumption, evidence, blocked_pattern and release_condition. Scope any restriction to the current state and make its release observable. Mark uncertain causes UNKNOWN. Do not update facts, replan or issue a command.

@@ -1,0 +1,6 @@
+{
+  "method": "prompted",
+  "memory": {
+    "enabled": false
+  }
+}

@@ -1,0 +1,1 @@
+Translate the specified calculation into a zero-argument Python solve() function using exact arithmetic. Return only code that returns the requested value, or UNSPECIFIED if necessary bounds or inputs are missing. Do not select a new mathematical approach or claim a runtime result.
