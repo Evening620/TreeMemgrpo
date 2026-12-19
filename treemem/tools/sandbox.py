@@ -1,9 +1,11 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
+from pathlib import Path
 
 from unidiff import PatchSet
 from unidiff.errors import UnidiffParseError
@@ -12,11 +14,14 @@ from unidiff.errors import UnidiffParseError
 class Sandbox:
     def __init__(self, c, meter):
         self.cfg, self.meter = c.sandbox, meter
+        if self.cfg.backend not in ("docker", "seccomp"):
+            raise ValueError("unknown sandbox backend")
+        if self.cfg.backend == "seccomp" and (c.domain != "math" or sys.platform != "linux"):
+            raise ValueError("seccomp backend requires Linux and the math domain")
 
-    def run(self, mode, source="", **args):
+    def _docker_command(self, name):
         c = self.cfg
-        name = "tm-" + uuid.uuid4().hex
-        command = [
+        return [
             "docker",
             "run",
             "--rm",
@@ -45,13 +50,38 @@ class Sandbox:
             "--log-driver=none",
             c.image,
         ]
+
+    def run(self, mode, source="", **args):
+        c = self.cfg
+        env = None
+        name = None
+        if c.backend == "seccomp":
+            if mode not in ("solve", "equiv"):
+                raise ValueError("unsupported math tool")
+            if not str(c.memory).lower().endswith("m"):
+                raise ValueError("seccomp memory limit must be in MiB, e.g. 768m")
+            command = [
+                sys.executable,
+                "-I",
+                "-B",
+                "-u",
+                str(Path(__file__).with_name("worker.py")),
+                "--seccomp",
+                mode,
+                str(c.cpu),
+                str(int(c.memory[:-1]) * 1024**2),
+            ]
+            env = {"PATH": os.defpath, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+        else:
+            name = "tm-" + uuid.uuid4().hex
+            command = self._docker_command(name)
         self.meter["tools"] += 1
         start = time.monotonic()
         with tempfile.TemporaryFile() as inp:
             inp.write(json.dumps(dict(mode=mode, source=source, **args)).encode())
             inp.seek(0)
             with subprocess.Popen(
-                command, stdin=inp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                command, stdin=inp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env
             ) as p:
                 import selectors
 
@@ -62,15 +92,21 @@ class Sandbox:
                         left = c.timeout - (time.monotonic() - start)
                         if left <= 0 or len(buf) > c.output or not sel.select(left):
                             p.kill()
-                            subprocess.run(
-                                ["docker", "rm", "-f", name], capture_output=True, timeout=15
-                            )
+                            if name is not None:
+                                subprocess.run(
+                                    ["docker", "rm", "-f", name], capture_output=True, timeout=15
+                                )
                             return {"error": "output" if len(buf) > c.output else "timeout"}
                         chunk = os.read(p.stdout.fileno(), 8192)
                         if not chunk:
                             break
                         buf.extend(chunk)
-                if p.wait() in (125, 126, 127):
+                try:
+                    status = p.wait(timeout=max(0.1, c.timeout - (time.monotonic() - start)))
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    return {"error": "timeout"}
+                if status in (125, 126, 127):
                     raise RuntimeError(
                         "sandbox infrastructure " + buf[:250].decode(errors="replace")
                     )
