@@ -1,7 +1,6 @@
 name: treemem
 channels: [conda-forge]
+# Bootstrap only. setup_server.sh selects the Torch wheel and installs the project.
 dependencies:
   - python=3.11
   - pip
-  - pip:
-      - -r requirements.txt

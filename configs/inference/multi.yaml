@@ -1,0 +1,2 @@
+checkpoint_source: D
+infer: {width: 2, independent: false}

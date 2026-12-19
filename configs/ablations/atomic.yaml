@@ -1,5 +1,2 @@
-{
-  "memory": {
-    "execute": false
-  }
-}
+checkpoint_source: D
+memory: {execute: false}

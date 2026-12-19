@@ -6,16 +6,62 @@
 
 ## 服务器入口
 
+### 已有 PyTorch 2.8.0 的租用服务器
+
+在 Linux 项目根目录执行。先在终端激活镜像预装 PyTorch 的 Conda 环境，允许 Python 3.11 和 3.12。下面的安装会在该环境中安装或调整其余依赖，并禁止另装 Torch。如需保留预装环境原貌，可先用 Conda 克隆一份再激活副本。只在别的 Python 环境装过 Torch 时，新的 Conda 环境无法直接复用它。
+
+~~~bash
+conda env list
+# 如果当前环境就是镜像提供的环境，可直接使用以下命令
+python -c 'import sys,torch; print(sys.executable,torch.__version__,torch.version.cuda)'
+export TREEMEM_ENV="${CONDA_DEFAULT_ENV:?Activate the image Conda environment first}"
+export REQUIRE_PREINSTALLED_TORCH=1
+export MATH_SANDBOX=seccomp
+bash scripts/math_formal.sh env
+bash scripts/math_formal.sh sandbox
+~~~
+
+换终端需重新导出这些变量，或把实际环境名和设置写入项目根目录的 `.env`。新建环境时不设置 `TREEMEM_ENV` 和 `REQUIRE_PREINSTALLED_TORCH`，直接运行 `bash scripts/setup_server.sh env`。默认创建 `treemem`，优先复用已有的 2.8.0 或 2.7.1。缺少 Torch 时按 `TORCH_VERSION`、`TORCH_INDEX_URL` 安装，默认使用 2.8.0 和 cu128，可按[官方版本表](https://pytorch.org/get-started/previous-versions/)选择。安装和训练脚本自动激活 Conda。正式和试跑的单卡配置会检查 CUDA 可用性与 BF16 矩阵计算。
+
+数学默认在独立 Linux 进程中执行真实的 Python `solve()` 与 Math-Verify 判等，无需 Docker daemon。脚本检查 libseccomp、文件与网络访问限制、精确计算和等价判定。过滤器安装失败会停止，详见[部署说明](docs/server_deployment.md)。代码题仍使用 Docker。
+
+### 正式 MATH 实验
+
+~~~bash
+# 上面的 env 和 sandbox 都成功后再下载数据与模型
+bash scripts/math_formal.sh prepare
+bash scripts/math_formal.sh check
+# 显式启动主实验
+bash scripts/math_formal.sh main
+~~~
+
+也可用 `bash scripts/setup_server.sh math` 连续完成安装、自检、下载和计划预览，不启动训练。正式实验目录默认为 `outputs/math-formal`，可提前通过 `TREEMEM_FORMAL_DIR` 指向数据盘。各阶段保持同一环境、路径与后端。已有 Docker 时可全程设置 `MATH_SANDBOX=docker`，由 sandbox 阶段构建并记录镜像。旧 Docker 训练的恢复需要保留原配置和镜像。
+
+正式模型为 Qwen3-4B-Instruct-2507、Qwen3-4B-Base 和 Qwen3-Embedding-0.6B，另下载弱模型与 PRM 供消融和基线使用。单卡 BF16，每轮 8 次训练采样，1000 轮，默认全错题池。主实验包含三个种子的校准、主方法训练、审计和评估。用 `bash scripts/math_formal.sh full` 加入基线和消融。矩阵中的 pilot 是独立校准训练，沿用正式参数。
+
+### 20 轮单卡 MATH 试跑
+
+~~~bash
+bash scripts/math_pilot_conda.sh setup
+bash scripts/math_pilot_conda.sh prepare
+nohup bash scripts/math_pilot_conda.sh train > pilot.log 2>&1 &
+tail -F logs/pilot/math/D/42/rounds.jsonl
+~~~
+
+只下载三个 Qwen3 模型用 `bash scripts/math_pilot_conda.sh download`。单独准备数据用 `data`，续训用 `resume`。每 5 轮评估 16 道开发题，候选与全错题足够时验证宏动作。目录分别为 `models/math-pilot`、`data/math-pilot`、`logs/pilot` 和 `checkpoints/pilot`。正式与试跑使用不同输出目录。
+
+### Docker 三领域实验
+
 在仓库根目录执行。先根据服务器修改 .env 中的模型、缓存、GPU、路径。下面的三域手工训练和矩阵训练是两套独立使用方式。矩阵先校准再训练，切换时为 OUTPUT_DIR、LOG_DIR、CHECKPOINT_DIR 指定另一组目录。
 
 ~~~bash
 cp .env.example .env
-bash scripts/setup_server.sh
+INSTALL_ALF=1 bash scripts/setup_server.sh docker
 bash scripts/download_models.sh
 bash scripts/prepare_data.sh
-source .venv/bin/activate
+conda activate "${TREEMEM_ENV:-treemem}"
 python -m pytest -q
-TREEMEM_ALF=1 bash scripts/smoke.sh
+TREEMEM_ALF=1 TREEMEM_DOCKER=1 bash scripts/smoke.sh
 
 # 单独运行，默认 D、seed 42、单路径
 bash scripts/train.sh math
@@ -25,7 +71,7 @@ bash scripts/resume_training.sh math
 bash scripts/evaluate.sh math
 bash scripts/evaluate.sh code
 bash scripts/evaluate.sh alfworld
-bash scripts/evaluate.sh math --tag multi --set infer.width=2
+bash scripts/evaluate.sh math --variant multi
 
 # 多 GPU 训练示例，另用一个种子
 CUDA_VISIBLE_DEVICES=0,1 NUM_GPUS=2 bash scripts/train.sh math --set seed=123
@@ -38,6 +84,14 @@ bash scripts/generate_paper_results.sh
 ~~~
 
 单独调度可用 bash scripts/run_main_experiments.sh、bash scripts/run_baselines.sh 和 bash scripts/run_ablations.sh。三者均支持 --domain、--seed、--dry-run 和最后的 --set。默认矩阵遍历三域、三个种子。每一个训练变体都会启动独立训练。查看日志用 tensorboard --logdir paper/logs。
+
+## 配置与宏动作来源
+
+默认 D 从空记忆库开始。执行角色与提示词固定，路由头和停机头学习如何选择动作。候选是从真实训练树中挖出的长度 2 或 3 的连续片段。普通配置中的 `workflow` 供固定流程等基线使用，不会注册到 D。
+
+只有 `--variant manual` 读取 [人工白名单](configs/ablations/manual.yaml)。序列必须在实际轨迹中出现并通过合法性与成本检查。该对照用发现时的题目和前态建库，不做配对收益验证。默认 D 在全错题上验证通过后才入库。入库记录在 `logs/领域/变体/种子/macros.jsonl`，含角色序列、触发条件和角色提示组成的描述、证据题 ID、一道示例题及统计量。完整题面与前态在检查点的 `memory.items[宏ID].raw` 中。日志包含训练数据，注意访问权限。
+
+[矩阵配置](configs/experiments/matrix.yaml) 列出训练与部署变体。`multi`、`shared`、`independent`、`shuffle`、`delete`、`both`、`weak`、`noise`、`atomic`、`no_recall` 默认读取同一 D 检查点，仅用于评测。可单独用 `--variant heldout` 训练独立验证集对照。通过 `python scripts/static_check.py` 检查配置与矩阵引用。
 
 ## 宏动作验证
 

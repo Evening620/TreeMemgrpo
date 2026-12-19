@@ -5,10 +5,10 @@
 |阶段|交付|状态|
 |---|---|---|
 |1|空目录初始化、14 页提案阅读、18 份提示词与原文单词序列及 SHA-256 校验|Implemented|
-|1|Python 3.11 包、OmegaConf、模型和分域 YAML、环境变量|Implemented but not runtime-tested|
+|1|Conda、Python 3.11/3.12 包、OmegaConf、模型和分域 YAML、环境变量|Implemented but not runtime-tested|
 |2|冻结状态及嵌入、HF、vLLM、兼容 API、模型锁与缓存|Requires server dependency|
 |2|P/N/C/V/R 和固定 Agg、JSON 与版本检查、可见字段、补丁|Implemented but not runtime-tested|
-|2|Docker 隔离、Math-Verify、深度代码判题、真实 ALFWorld 重放|Requires server dependency|
+|2|Linux seccomp 数学执行、Docker 隔离、Math-Verify、深度代码判题、真实 ALFWorld 重放|Requires server dependency|
 |3|动态共享评分、STOP、单树、熵和分歧、三种优势、访问权、固定根集合损失|Implemented but not runtime-tested|
 |4|连续路径发现、任务级配对、单侧 t、同批多重校正、注册与下一轮发布|Implemented but not runtime-tested|
 |4 扩展|全错题池、多进程汇总、轮换抽样、实际挽回门槛、断点恢复及独立验证模式|Implemented but not runtime-tested|

@@ -35,12 +35,23 @@ def config(domain: str, variant="D", overrides=()):
         "inference/default",
         "domains/" + domain,
     ]
-    for folder in ("baselines", "ablations"):
-        if Path(f"configs/{folder}/{variant}.yaml").exists():
-            files.append(folder + "/" + variant)
-    if len(files) == 5 and variant != "D":
-        raise ValueError(variant)
-    cfg = O.merge(*(O.load(f"configs/{f}.yaml") for f in files))
+    variants = [
+        Path("configs") / folder / f"{variant}.yaml"
+        for folder in ("baselines", "ablations", "inference")
+    ]
+    matches = [p for p in variants if p.is_file()]
+    if variant == "default" or len(matches) != 1 or not variant.isidentifier():
+        raise ValueError(f"missing or ambiguous variant: {variant}")
+    overlay = O.load(matches[0])
+    if overlay.get("checkpoint_source") == "D":
+        files.append("ablations/D")
+    cfg = O.merge(*(O.load(f"configs/{f}.yaml") for f in files), overlay)
+    cfg.manual = []
+    if variant == "manual":
+        cfg.manual = cfg.manual_by_domain[domain]
+        del cfg.manual_by_domain
+    if domain == "math" and "MATH_SANDBOX" in os.environ:
+        cfg.sandbox.backend = os.environ["MATH_SANDBOX"]
     env = dict(
         MODEL_DIR="models",
         DATA_DIR="data",
@@ -65,8 +76,21 @@ def config(domain: str, variant="D", overrides=()):
     O.set_struct(cfg, True)
     c = O.merge(cfg, O.from_dotlist(list(overrides)))
     m, t = c.memory, c.train
+    if (m.rule == "manual") != (variant == "manual") or bool(c.manual) != (variant == "manual"):
+        raise ValueError("manual sequences are exclusive to --variant manual")
+    if any(
+        not O.is_list(seq)
+        or len(seq) not in m.lengths
+        or any(x not in ("P", "N", "C", "V", "R") for x in seq)
+        for seq in c.manual
+    ):
+        raise ValueError("invalid manual sequence")
     if not (
-        0 <= t.lambda_c < 1
+        c.domain == domain
+        and c.name == variant
+        and c.sandbox.backend in ("docker", "seccomp")
+        and m.order in ("original", "shuffle", "delete", "both")
+        and 0 <= t.lambda_c < 1
         and 0 <= m.lambda_struct <= 1
         and m.tau_n > 0
         and 0 < m.gamma <= 1

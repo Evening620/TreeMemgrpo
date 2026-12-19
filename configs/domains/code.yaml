@@ -1,3 +1,2 @@
 domain: code
 workflow: [P,N,C,V,R]
-manual: [[P,N],[N,C]]

@@ -16,42 +16,20 @@ from treemem.training.checkpoint import path
 
 def plan(domain, group, grid):
     if group in ("main", "all", "ablations"):
-        yield "D", "D", []
-        yield "D", "multi", ["infer.width=2"]
+        for name in grid.main:
+            yield name, name, []
     if group in ("baselines", "all"):
-        for name in (
-            ["single", "fixed", "prompted", "puppeteer", "flowevo", "A", "forest", "C"]
-            + (["aflow"] if domain != "alfworld" else [])
-            + dict(
-                math=["majority", "magicore"], code=["mapcoder"], alfworld=["react", "stateflow"]
-            )[domain]
-        ):
+        for name in list(grid.baselines) + list(grid.domain_baselines[domain]):
             yield name, name, []
     if group in ("ablations", "all"):
-        for name in "A B C fixed_width leaf entropy no_cost fixed_stop seq repair manual frequency mean full concat task structure".split():
+        for name in list(grid.retrain) + list(grid.deployment):
             yield name, name, []
-        for name in ("atomic", "no_recall", "weak", "noise"):
-            opts = dict(
-                atomic=["memory.execute=false"],
-                no_recall=["memory.recall=false"],
-                weak=["weak=N"],
-                noise=["distractor=true"],
-            )
-            yield "D", name, opts[name]
-        for order in ("shuffle", "delete", "both"):
-            yield "D", order, ["memory.order=" + order]
         for v in grid.lambdas:
             yield "D", "lambda_" + str(v), [f"memory.lambda_struct={v}"]
         for d in grid.depths[domain]:
             for w in grid.widths:
-                for mode in ("shared", "independent", "weak", "noise"):
-                    extra = dict(
-                        shared=[],
-                        independent=["infer.independent=true"],
-                        weak=["weak=N"],
-                        noise=["distractor=true"],
-                    )[mode]
-                    yield "D", f"{mode}_{w}_{d}", [f"infer.width={w}", f"infer.depth={d}"] + extra
+                for mode in grid.width_sweep:
+                    yield mode, f"{mode}_{w}_{d}", [f"infer.width={w}", f"infer.depth={d}"]
 
 
 def main():
@@ -141,11 +119,12 @@ def main():
                         f"memory.threshold={choice['threshold']}",
                         f"memory.lambda_struct={choice['weight']}",
                     ]
-                if c.method in ("flat", "forest", "eah", "puppeteer") and name not in trained:
-                    if not invoke("train", name, params):
+                source = c.get("checkpoint_source", name)
+                if c.method in ("flat", "forest", "eah", "puppeteer") and source not in trained:
+                    if not invoke("train", source, params):
                         continue
-                    trained.add(name)
-                    if name in (
+                    trained.add(source)
+                    if source in (
                         "D",
                         "no_cost",
                         "fixed_stop",
@@ -155,7 +134,7 @@ def main():
                         "seq",
                         "repair",
                     ):
-                        invoke("audit_memory", name, params)
+                        invoke("audit_memory", source, params)
                 opts = {v.split("=", 1)[0]: v for v in params + extra}
                 invoke("evaluate", name, list(opts.values()), tag)
     if errors:

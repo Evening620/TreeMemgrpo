@@ -10,12 +10,86 @@ from pathlib import Path
 import yaml
 
 
+def check_configs(configs):
+    required = {
+        "default",
+        "accelerate",
+        "models/default",
+        "training/default",
+        "inference/default",
+        "experiments/matrix",
+        "ablations/D",
+        "ablations/pilot",
+        "ablations/heldout",
+        "ablations/manual",
+        "baselines/flat",
+    }
+    assert required <= configs.keys(), sorted(required - configs.keys())
+    grid = configs["experiments/matrix"]
+    assert set(grid["domains"]) == {"math", "code", "alfworld"}
+    assert set(grid["main"]) == {"D", "multi"}
+    assert set(grid["deployment"]) == {
+        "atomic",
+        "no_recall",
+        "weak",
+        "noise",
+        "shuffle",
+        "delete",
+        "both",
+    }
+    assert set(grid["width_sweep"]) == {"shared", "independent", "weak", "noise"}
+    manual = configs["ablations/manual"]["manual_by_domain"]
+    assert set(manual) == set(grid["domains"])
+    assert configs["training/default"]["memory"]["rule"] == "lcb"
+    assert configs["domains/math"]["sandbox"]["backend"] == "seccomp"
+    assert configs["default"]["sandbox"]["backend"] == "docker"
+    base = {}
+    for key in ("default", "models/default", "training/default", "inference/default"):
+        base.update(configs[key])
+    for domain in grid["domains"]:
+        data = configs["domains/" + domain]
+        assert data["domain"] == domain and "manual" not in data
+        assert grid["depths"][domain] and manual[domain]
+        for seq in manual[domain]:
+            assert set(seq) <= set("PNCVR") and len(seq) in base["memory"]["lengths"]
+    variants = {}
+    for key, data in configs.items():
+        folder, _, name = key.partition("/")
+        if folder not in ("ablations", "baselines", "inference") or name == "default":
+            continue
+        assert name not in variants, key
+        variants[name] = data
+        for field, value in data.items():
+            if field == "manual_by_domain" and name == "manual":
+                continue
+            if field == "checkpoint_source":
+                assert value == "D", key
+                continue
+            assert field in base, (key, field)
+            if isinstance(value, dict):
+                assert value.keys() <= base[field].keys(), (key, field)
+    scheduled = {"pilot", "heldout", "flat"}
+    for group in ("main", "baselines", "retrain", "deployment", "width_sweep"):
+        scheduled.update(grid[group])
+    for domain in grid["domains"]:
+        scheduled.update(grid["domain_baselines"][domain])
+    assert scheduled == variants.keys(), sorted(scheduled ^ variants.keys())
+    deployment = {"multi", *grid["deployment"], *grid["width_sweep"]}
+    assert {name for name, data in variants.items() if "checkpoint_source" in data} == deployment
+    for f in ("treemem/models/__init__.py", "treemem/models/frozen.py"):
+        assert Path(f).is_file(), f
+
+
 def main():
     tomllib.loads(Path("pyproject.toml").read_text())
     yaml.safe_load(Path("environment.yml").read_text())
     configs = list(Path("configs").rglob("*.yaml"))
+    parsed = {}
     for path in configs:
-        assert isinstance(yaml.safe_load(path.read_text()), dict), path
+        data = yaml.safe_load(path.read_text())
+        assert isinstance(data, dict), path
+        parsed[path.relative_to("configs").with_suffix("").as_posix()] = data
+    check_configs(parsed)
     py = [
         p
         for root in ("experiments", "treemem", "scripts", "tests")

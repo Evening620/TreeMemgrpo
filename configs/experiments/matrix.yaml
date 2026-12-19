@@ -6,3 +6,12 @@ lambdas: [0,0.25,0.5,0.75,1]
 thresholds: [0.4,0.6,0.8]
 bootstrap: 10000
 retries: 2
+main: [D, multi]
+baselines: [single, fixed, prompted, puppeteer, flowevo, A, forest, C]
+domain_baselines:
+  math: [aflow, majority, magicore]
+  code: [aflow, mapcoder]
+  alfworld: [react, stateflow]
+retrain: [A, B, C, fixed_width, leaf, entropy, no_cost, fixed_stop, seq, repair, manual, frequency, mean, full, concat, task, structure]
+deployment: [atomic, no_recall, weak, noise, shuffle, delete, both]
+width_sweep: [shared, independent, weak, noise]

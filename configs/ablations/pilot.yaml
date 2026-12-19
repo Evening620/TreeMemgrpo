@@ -1,1 +1,3 @@
-{}
+# Separate calibration training with the same defaults as D.
+method: eah
+memory: {enabled: true, rule: lcb, mode: dual}

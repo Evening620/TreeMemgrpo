@@ -1,6 +1,6 @@
 # 项目文件树
 
-源码归档不含缓存、密钥和归档自身。
+源码归档不含缓存、密钥、运行输出和归档自身。
 
 ~~~text
 TreeMem-GRPO/
@@ -12,12 +12,15 @@ TreeMem-GRPO/
 │   │   ├── C.yaml
 │   │   ├── D.yaml
 │   │   ├── atomic.yaml
+│   │   ├── both.yaml
 │   │   ├── concat.yaml
+│   │   ├── delete.yaml
 │   │   ├── entropy.yaml
 │   │   ├── fixed_stop.yaml
 │   │   ├── fixed_width.yaml
 │   │   ├── frequency.yaml
 │   │   ├── full.yaml
+│   │   ├── heldout.yaml
 │   │   ├── leaf.yaml
 │   │   ├── manual.yaml
 │   │   ├── mean.yaml
@@ -27,6 +30,7 @@ TreeMem-GRPO/
 │   │   ├── pilot.yaml
 │   │   ├── repair.yaml
 │   │   ├── seq.yaml
+│   │   ├── shuffle.yaml
 │   │   ├── structure.yaml
 │   │   ├── task.yaml
 │   │   └── weak.yaml
@@ -51,7 +55,10 @@ TreeMem-GRPO/
 │   ├── experiments/
 │   │   └── matrix.yaml
 │   ├── inference/
-│   │   └── default.yaml
+│   │   ├── default.yaml
+│   │   ├── independent.yaml
+│   │   ├── multi.yaml
+│   │   └── shared.yaml
 │   ├── models/
 │   │   └── default.yaml
 │   ├── training/
@@ -87,6 +94,10 @@ TreeMem-GRPO/
 │   ├── download_models.sh
 │   ├── evaluate.sh
 │   ├── generate_paper_results.sh
+│   ├── install.sh
+│   ├── math_formal.sh
+│   ├── math_pilot_conda.sh
+│   ├── math_pilot_venv.sh
 │   ├── prepare_data.sh
 │   ├── resume_training.sh
 │   ├── run_ablations.sh
@@ -100,6 +111,8 @@ TreeMem-GRPO/
 │   ├── submit.sh
 │   └── train.sh
 ├── tests/
+│   ├── linux_math_check.py
+│   ├── test_configs.py
 │   ├── test_credit.py
 │   ├── test_failure_pool.py
 │   ├── test_integration.py

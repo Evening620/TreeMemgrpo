@@ -1,0 +1,27 @@
+model:
+  router: Qwen/Qwen2.5-1.5B-Instruct
+  embedding: Qwen/Qwen3-Embedding-0.6B
+  agent: Qwen/Qwen2.5-7B-Instruct
+  weak: Qwen/Qwen2.5-0.5B-Instruct
+  revision: main
+  template: v1
+  dtype: bfloat16
+  device: auto
+  agent_device: auto
+  cache_device: cpu
+  cache_size: 8192
+  context: 8192
+  generation: 1536
+  temperature: 0.7
+  top_p: 0.95
+  backend: hf
+  api_tokenizer: ''
+  api_revision: ''
+  endpoint: http://localhost:8000/v1
+  timeout: 180
+  retries: 3
+  concurrency: 8
+  batch: 8
+  offline: false
+  hidden: 256
+  rm: Qwen/Qwen2.5-Math-PRM-7B

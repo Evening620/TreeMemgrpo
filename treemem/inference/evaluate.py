@@ -95,10 +95,11 @@ def evaluate(c, a):
         prepare(r)
     info = identity(r)
     if c.method in LEARNED:
-        ck = load(r, a.source)
+        source = a.source or c.get("checkpoint_source", c.name)
+        ck = load(r, source)
         if ck["step"] != ck["config"]["train"]["rounds"]:
             raise ValueError("incomplete training")
-        info.update(training=ck["config_hash"], source=a.source or c.name, step=ck["step"])
+        info.update(training=ck["config_hash"], source=source, step=ck["step"])
         if (
             c.memory.order == "both"
             or c.model.template != ck["config"]["model"]["template"]

@@ -82,6 +82,12 @@ def load(r, source=None, resume=None):
     r.lib = ck["memory"]
     if resume:
         expected = info["config"]
+        # Earlier configurations included unused manual lists and the auxiliary
+        # interpreter even when neither could affect the current training run.
+        if saved_memory["rule"] != "manual" and not expected["manual"]:
+            expected["manual"] = ck["config"].get("manual", [])
+        if r.c.domain != "alfworld":
+            expected["alf"]["python"] = ck["config"]["alf"]["python"]
         if "validation_source" not in saved_memory:
             # Legacy runs used the held-out split. Do not silently invent a failure queue.
             expected["memory"].pop("validation_source")

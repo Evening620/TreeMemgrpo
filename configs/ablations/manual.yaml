@@ -1,5 +1,6 @@
-{
-  "memory": {
-    "rule": "manual"
-  }
-}
+# Comparison only. Sequences must also occur in an eligible training trajectory.
+memory: {rule: manual}
+manual_by_domain:
+  math: [[P, N], [R, V]]
+  code: [[P, N], [N, C]]
+  alfworld: [[N, C], [R, C]]

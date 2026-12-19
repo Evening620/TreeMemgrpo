@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(os.getenv("TREEMEM_REAL") != "1", reason="server
 def test_sandbox():
     m = Meter()
     m.reset()
-    box = Sandbox(config("math"), m)
+    box = Sandbox(config("math", overrides=["sandbox.backend=docker"]), m)
     assert box.run("solve", "def solve(): return 9")["result"] == "9"
     assert box.run("case", "open('/worker.py','w')")["error"] == "runtime"
     assert (

@@ -42,6 +42,12 @@ def isolate_math(mode, cpu, memory):
         "sympy",
     ):
         importlib.import_module(module)
+    if mode == "solve":
+        # SymPy may import submodules lazily. Warm up only with trusted constants.
+        from sympy import Rational, sqrt
+
+        if sqrt(Rational(4, 9)) != Rational(2, 3):
+            raise RuntimeError("SymPy initialization failed")
     if mode == "equiv":
         # Initialize the LaTeX parser and its lazy dependencies on trusted input.
         if not run({"mode": "equiv", "values": [r"\frac{1}{2}", "0.5"]}):

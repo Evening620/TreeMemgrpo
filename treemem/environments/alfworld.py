@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -16,8 +17,25 @@ class World:
 
     def send(self, **req):
         if not self.proc:
+            python = (
+                self.cfg.python
+                or subprocess.check_output(
+                    [
+                        "conda",
+                        "run",
+                        "-n",
+                        os.getenv("ALF_ENV", "treemem-alf"),
+                        "python",
+                        "-c",
+                        "import sys; print(sys.executable)",
+                    ],
+                    text=True,
+                ).strip()
+            )
+            if not Path(python).is_file():
+                raise RuntimeError("Set ALF_PYTHON or install the ALFWorld Conda environment")
             self.proc = subprocess.Popen(
-                [self.cfg.python, "-u", str(Path(__file__).with_name("alf_worker.py"))],
+                [python, "-u", str(Path(__file__).with_name("alf_worker.py"))],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 text=True,

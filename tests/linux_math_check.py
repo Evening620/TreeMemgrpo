@@ -1,4 +1,4 @@
-"""Explicit server preflight for the Linux MATH pilot, outside default test discovery."""
+"""Explicit server preflight for the Linux MATH experiments, outside default test discovery."""
 
 import pytest
 
@@ -13,6 +13,8 @@ def test_math_seccomp():
     box = Sandbox(config("math", overrides=["sandbox.backend=seccomp"]), m)
     source = "from fractions import Fraction\ndef solve(): return Fraction(2,6)"
     assert box.run("solve", source) == {"result": "1/3"}
+    source = "from sympy import Rational, sqrt\ndef solve(): return sqrt(Rational(4, 9))"
+    assert box.run("solve", source) == {"result": "2/3"}
     assert box.run("equiv", values=[r"\frac{1}{2}", "0.5"]) == {"result": True}
     assert box.run("equiv", values=["1", "2"]) == {"result": False}
     for operation in ("open('/dev/null')", "__import__('socket').socket()"):

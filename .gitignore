@@ -6,7 +6,8 @@ __pycache__/
 .ruff_cache/
 *.pyc
 data/
-models/
+# Only downloaded weights at the repository root. Keep configs/models and treemem/models.
+/models/
 logs/
 outputs/
 checkpoints/

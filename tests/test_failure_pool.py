@@ -161,3 +161,20 @@ def test_failure_pool_resume(tmp_path):
     r.c.memory.validation_source = "heldout"
     with pytest.raises(ValueError, match="validation_source"):
         load(r)
+
+
+def test_manual_requires_an_observed_allowed_sequence():
+    r, _ = toy()
+    r.c = config("math", "manual")
+    r.judge.split = r.data.split = "validation"
+    assert validate(r, ["validation-id"]) == (r.lib, [])
+    snapshot = r.start("a").snapshot()
+    r.lib.observations[("N", "V")] = [(1.0, 2, snapshot)]
+    assert validate(r, ["validation-id"]) == (r.lib, [])
+    r.lib.observations[("P", "N")] = [(1.0, 2, snapshot)]
+    lib, log = validate(r, ["validation-id"])
+    assert list(lib.items) == ["math:PN"]
+    macro = lib.items["math:PN"]
+    assert macro.raw[0]["snapshot"]["q"] == "a"
+    assert " -> " in macro.description and macro.stats["lcb"] is None
+    assert log[0]["source"] == "discovery" and not r.lib.items

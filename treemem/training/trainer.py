@@ -77,6 +77,8 @@ def update(r, groups, opt, sched, scaler, world):
 def train(c, resume):
     from datetime import timedelta
 
+    if c.get("checkpoint_source"):
+        raise ValueError(f"{c.name} is evaluation-only. Train {c.checkpoint_source} first.")
     state = PartialState(timeout=timedelta(hours=24))
     seed_all(c.seed)
     pooled = use_failure_pool(c.memory)
@@ -260,6 +262,28 @@ def train(c, resume):
                 stats["registered"] = sum(row["accepted"] for row in decisions)
                 for x in decisions:
                     record(log / "memory.jsonl", step=step, **x)
+                    if x["accepted"]:
+                        macro = r.lib.items[x["id"]]
+                        example = next(
+                            (
+                                row
+                                for row in macro.raw
+                                if row.get("forced", 0) > 0 and row.get("free") == 0
+                            ),
+                            macro.raw[0],
+                        )
+                        record(
+                            log / "macros.jsonl",
+                            step=step,
+                            id=macro.id,
+                            version=macro.version,
+                            rule=c.memory.rule,
+                            roles=macro.roles,
+                            description=macro.description,
+                            evidence=macro.stats,
+                            task_ids=sorted({row["task"] for row in macro.raw}),
+                            example=dict(task=example["task"], question=example["snapshot"]["q"]),
+                        )
                 for a in r.lib.items.values():
                     r.lib.observations.pop(a.roles, None)
                 record(

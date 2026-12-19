@@ -1,5 +1,4 @@
 domain: alfworld
 workflow: [P,N,R,C,V]
-manual: [[N,C],[R,C]]
 train: {depth: 160, decisions: 210, tree_calls: 1280, tokens: 12000000}
 infer: {depth: 160, calls: 650, tokens: 6000000, aggregations: 50}

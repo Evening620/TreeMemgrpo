@@ -16,7 +16,7 @@ datasets:
   code: agentica-org/DeepCoder-Preview-Dataset
   revision: main
 sandbox: {backend: docker, image: treemem-sandbox:1, timeout: 10, cpu: 4, memory: 768m, output: 65536, pids: 32, patch_limit: 32}
-alf: {python: .venv-alf/bin/python, root: data/alfworld, steps: 50, stagnation: 2}
+alf: {python: '', root: data/alfworld, steps: 50, stagnation: 2}
 workflow: []
 weak: ''
 distractor: false

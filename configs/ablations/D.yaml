@@ -1,1 +1,3 @@
-{}
+# Learned TreeMem. Width one, with the configured paired validation protocol.
+method: eah
+memory: {enabled: true, rule: lcb, mode: dual}
