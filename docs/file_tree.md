@@ -83,6 +83,7 @@ TreeMem-GRPO/
 │   ├── evaluate.py
 │   ├── generate_figures.py
 │   ├── prepare.py
+│   ├── prepare_modelscope.py
 │   ├── run_matrix.py
 │   ├── train.py
 │   └── validate_memory.py
@@ -117,6 +118,7 @@ TreeMem-GRPO/
 │   ├── test_failure_pool.py
 │   ├── test_integration.py
 │   ├── test_memory.py
+│   ├── test_modelscope_labels.py
 │   ├── test_policy.py
 │   ├── test_protocol.py
 │   └── test_server.py

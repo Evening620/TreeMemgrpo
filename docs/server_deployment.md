@@ -8,6 +8,38 @@ Linux x86-64，Python 3.11 或 3.12。环境名由 `TREEMEM_ENV` 选择，默认
 
 每次计算或判等启动单独的 Python 进程，清理环境变量，预加载 math、fractions、decimal、sympy 等模块，设置资源上限，装载系统调用白名单并检查拒绝文件和网络操作后才读取请求。未预载的模块和部分需要延迟读取文件的操作可能失败。默认限制为 4 秒 CPU、10 秒总时间、768 MiB 地址空间及 64 KiB 输出。[Linux 内核文档](https://docs.kernel.org/userspace-api/seccomp_filter.html) 说明了系统调用过滤的边界。建议用专用非特权账号、最小挂载及资源限制运行。若选择 Docker 后端，全程使用 `MATH_SANDBOX=docker`。
 
+### pip 无法获取 setuptools
+
+如果日志先出现 `Reusing torch`，然后在 `Installing build dependencies` 阶段报告 `setuptools>=69 (from versions: none)`，说明 pip 在当前索引下没找到可用的构建依赖。先在预装 Torch 的 Conda 环境中用另一可用索引重试。下例假设环境名为 base，设置仅对当前终端及其子进程生效。
+
+~~~bash
+conda activate base
+export TREEMEM_ENV=base REQUIRE_PREINSTALLED_TORCH=1 MATH_SANDBOX=seccomp
+export PIP_INDEX_URL=https://pypi.org/simple
+bash scripts/math_formal.sh env && bash scripts/math_formal.sh sandbox
+~~~
+
+新版安装脚本先检查并补齐 setuptools 和 wheel，再安装 requirements.txt 中的依赖，并锁定已检测到的 Torch 版本。仅本地项目的可编辑安装使用 [pip 的 --no-build-isolation](https://pip.pypa.io/en/stable/reference/build-system/#disabling-build-isolation)。如果仍报 `from versions: none`，用 `python -m pip index versions setuptools -v` 查看索引访问、证书或代理错误。其余未安装的依赖仍需要可用的包源。
+
+## AutoDL 通过 ModelScope 准备正式 MATH 输入
+
+在已经装好依赖的 Conda 环境和项目根目录中执行。先用 `jobs -l` 确认旧的 prepare 任务，按实际作业号执行 `kill -TERM %编号`。换过终端时用 `ps -eo pid,ppid,pgid,args` 查找原脚本及 Python 下载子进程，确认归属后按 PID 停止。不要并行运行两种下载器。
+
+~~~bash
+conda activate base
+export TREEMEM_ENV=base MATH_SANDBOX=seccomp
+export TREEMEM_FORMAL_DIR=/root/autodl-tmp/treemem-math
+nohup python -u -m experiments.prepare_modelscope > modelscope.log 2>&1 &
+echo $! > modelscope.pid
+tail -f modelscope.log
+~~~
+
+此入口直接使用 ModelScope 的公开接口，下载五个 Qwen 模型和 [AIME2025](https://www.modelscope.cn/datasets/opencompass/AIME2025)。MATH 改用 [OpenCompass 的 competition_math](https://www.modelscope.cn/datasets/opencompass/competition_math)，校验原始训练和测试题数为 7500、5000，按原工程规则提取答案、去重和划分。不同镜像的题面、标注和顺序可能不同，不应假设与其他来源的清单相同。数据记录文件摘要，模型 lock 的 sha 为文件哈希清单的摘要。中断后可重跑同一命令，服务器支持 Range 时续传。保留已有 manifest、input.jsonl 和模型锁，若希望所有输入都来自 ModelScope，可指定全新的实验目录。沿用之前的目录可复用已完成的准备阶段，不能续接 Hugging Face 未完成的分片。
+
+若曾遇到 `invalid AIME label`，请更新 `experiments/prepare_modelscope.py`，保留原目录和下载缓存。先运行 `python -u -m experiments.prepare_modelscope --data-only`，看到 `Data ready` 后再运行上面的后台命令。首次失败留下的 `modelscope.jsonl.tmp` 会从头重写，完整写入后才替换为 `input.jsonl`。脚本将 AIME 整数后的度数符号规范化，在清单中用 `label_handling` 标记相关记录。MATH 另兼容末尾无花括号的单数字答案。训练集 number_theory 的 7115 和 7117 原答案框为空，两题原解均证明素数个数为零。仅在路径和原始 JSON 的 SHA-256 都匹配时将这两条标为零，其他未识别的空标签仍报错。
+
+看到 `Inputs ready` 后，在同一组环境变量下执行 `bash scripts/math_formal.sh check`，成功后再运行 `bash scripts/math_formal.sh main`。用 `Ctrl+C` 可退出日志查看。上述变量需在新终端重新导出。
+
 ## 另有 Docker 时的三域部署
 
 代码题使用独立 Docker daemon。建议使用专用无敏感挂载的执行主机。不要把宿主 Docker socket 提供给生成代码。ALFWorld 和 vLLM 各有独立 Conda 环境，分别由 ALF_ENV、VLLM_ENV 命名。以下命令还会安装可选的服务环境。

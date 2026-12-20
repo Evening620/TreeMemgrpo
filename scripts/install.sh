@@ -23,7 +23,14 @@ PY
   else
     python -m pip install "torch==$selected" --index-url "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu128}"
   fi
-  python -m pip install -e . "torch==$selected"
+  # Reuse Conda's build tools. Keep pip's normal isolation for third-party packages.
+  if ! python -m pip install 'setuptools>=69' wheel; then
+    echo "Build tools unavailable. Check the pip index with: python -m pip index versions setuptools" >&2
+    echo "To retry with PyPI: export PIP_INDEX_URL=https://pypi.org/simple" >&2
+    return 1
+  fi
+  python -m pip install -r requirements.txt "torch==$selected"
+  python -m pip install --no-build-isolation --no-deps -e .
   python -m pip check
   if [[ "$MATH_SANDBOX" == seccomp ]] && ! python -I -c 'import seccomp' 2>/dev/null && ! python -I -c 'import pyseccomp' 2>/dev/null; then
     conda install -y -p "$CONDA_PREFIX" --freeze-installed -c conda-forge seccomp

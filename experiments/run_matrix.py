@@ -93,21 +93,22 @@ def main():
 
             selections = {}
             if args.group != "baselines":
-                if invoke("train", "pilot", []) and invoke("validate_memory", "pilot", []):
-                    if not args.dry_run:
-                        selections = json.loads(
-                            (
-                                Path(defaults.output)
-                                / domain
-                                / "pilot"
-                                / str(seed)
-                                / "dev/selection.json"
-                            ).read_text()
-                        )
+                if not invoke("train", "pilot", []) or not invoke("validate_memory", "pilot", []):
+                    # A failed calibration job must not silently become a default-D run.
+                    continue
+                if args.dry_run:
+                    print(
+                        "Preview only. Calibration parameters will be selected on dev at runtime."
+                    )
+                else:
+                    selection = (
+                        Path(defaults.output) / domain / "pilot" / str(seed) / "dev/selection.json"
+                    )
+                    selections = json.loads(selection.read_text())
                     if not selections:
-                        print(
-                            "No supported dev positives. Using declared defaults and recording missing calibration."
-                        )
+                        print("No supported dev positives. Using declared defaults.")
+                    else:
+                        print("Pilot selection:", selections.get("dual"), flush=True)
             trained = set()
             for name, tag, extra in plan(domain, args.group, grid):
                 c = config(domain, name, common)

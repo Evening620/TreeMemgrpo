@@ -9,6 +9,14 @@ case "$stage" in
 esac
 
 die() { echo "$*" >&2; exit 1; }
+matrix_args=(--domain math)
+if (( $# > 1 )); then
+  [[ $# == 3 && "$2" == --seed && "${3:-}" =~ ^[0-9]+$ ]] || die "Usage: bash scripts/math_formal.sh main [--seed 42]"
+  case "$stage" in
+    plan|check|setup|main|full) matrix_args+=(--seed "$3") ;;
+    *) die "--seed requires plan, check, setup, main or full" ;;
+  esac
+fi
 require_engine() {
   command -v docker >/dev/null || die "Missing Docker CLI. Use a Docker host or an authorized Docker-over-SSH connection. No pilot fallback."
   docker info >/dev/null || die "Docker daemon not reachable. Check docker info and the active context."
@@ -117,7 +125,7 @@ PY
 matrix() {
   local group=$1
   shift
-  "$py" -u -m experiments.run_matrix "$group" --domain math "$@" --set "${settings[@]}"
+  "$py" -u -m experiments.run_matrix "$group" "${matrix_args[@]}" "$@" --set "${settings[@]}"
 }
 
 case "$stage" in

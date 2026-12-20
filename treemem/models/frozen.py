@@ -105,15 +105,29 @@ class Frozen:
         todo = list(dict.fromkeys(k for k in keys if k not in out))
         for start in range(0, len(todo), self.cfg.batch):
             batch = todo[start : start + self.cfg.batch]
-            ids = self.tok([k[-1] for k in batch], add_special_tokens=True)["input_ids"]
-            # Preserve both question and decision suffix.
-            n = self.cfg.context
-            ids = [x if len(x) <= n else x[: n // 3] + x[-(n - n // 3) :] for x in ids]
-            tokens = sum(map(len, ids))
-            self.meter.check(tokens=tokens)
-            inputs = self.tok.pad({"input_ids": ids}, return_tensors="pt", padding=True).to(
-                self.device
+            inputs = self.tok(
+                [k[-1] for k in batch],
+                add_special_tokens=True,
+                padding=True,
+                return_token_type_ids=False,
+                return_attention_mask=True,
+                return_tensors="pt",
             )
+            n = self.cfg.context
+            lengths = inputs.attention_mask.sum(dim=1)
+            # Left padding keeps each decision suffix aligned. For long rows
+            # overwrite the front third of the retained window with the question.
+            if inputs.input_ids.size(1) > n:
+                ids = inputs.input_ids[:, -n:].clone()
+                head = n // 3
+                for i, length in enumerate(lengths.tolist()):
+                    if length > n and head:
+                        ids[i, :head] = inputs.input_ids[i, -length : -length + head]
+                inputs["input_ids"] = ids
+                inputs["attention_mask"] = inputs.attention_mask[:, -n:].contiguous()
+            tokens = int(lengths.clamp(max=n).sum())
+            self.meter.check(tokens=tokens)
+            inputs = inputs.to(self.device)
             begin = time.perf_counter()
             h = last(
                 self.net(**inputs, use_cache=False).last_hidden_state, inputs.attention_mask
@@ -195,20 +209,31 @@ class Frozen:
             ]
             for system, data in pairs
         ]
-        ids = [
-            self.tok.apply_chat_template(m, tokenize=True, add_generation_prompt=True) for m in msgs
+        # Chat templates already render their own special tokens.
+        prompts = [
+            self.tok.apply_chat_template(m, tokenize=False, add_generation_prompt=True)
+            for m in msgs
         ]
-        if max(map(len, ids)) > cfg.context:
+        x = self.tok(
+            prompts,
+            add_special_tokens=False,
+            padding=True,
+            return_token_type_ids=False,
+            return_attention_mask=True,
+            return_tensors="pt",
+        )
+        lengths = x.attention_mask.sum(dim=1).tolist()
+        if max(lengths) > cfg.context:
             self.meter["context_overflow"] += 1
             raise Exhausted("agent context overflow")
-        self.meter.check(len(ids), sum(map(len, ids)) + len(ids) * cfg.generation)
-        self.meter["calls"] += len(ids)
+        self.meter.check(len(lengths), sum(lengths) + len(lengths) * cfg.generation)
+        self.meter["calls"] += len(lengths)
         begin = time.perf_counter()
         if self.net is None:
             with ThreadPoolExecutor(cfg.concurrency) as pool:
                 rows = list(pool.map(self.request, [(m, random.randrange(2**31)) for m in msgs]))
         else:
-            x = self.tok.pad({"input_ids": ids}, return_tensors="pt", padding=True).to(self.device)
+            x = x.to(self.device)
             y = self.net.generate(
                 **x,
                 max_new_tokens=cfg.generation,
@@ -218,7 +243,7 @@ class Frozen:
                 pad_token_id=self.tok.pad_token_id,
             )[:, x.input_ids.shape[1] :]
             rows = []
-            for inp, seq in zip(ids, y.tolist()):
+            for length, seq in zip(lengths, y.tolist(), strict=True):
                 stop = (
                     seq.index(self.tok.eos_token_id) + 1
                     if self.tok.eos_token_id in seq
@@ -227,7 +252,7 @@ class Frozen:
                 rows.append(
                     (
                         self.tok.decode(seq[:stop], skip_special_tokens=True).strip(),
-                        len(inp),
+                        length,
                         stop,
                         0,
                     )

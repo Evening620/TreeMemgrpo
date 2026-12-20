@@ -39,6 +39,10 @@ bash scripts/math_formal.sh main
 
 正式模型为 Qwen3-4B-Instruct-2507、Qwen3-4B-Base 和 Qwen3-Embedding-0.6B，另下载弱模型与 PRM 供消融和基线使用。单卡 BF16，每轮 8 次训练采样，1000 轮，默认全错题池。主实验包含三个种子的校准、主方法训练、审计和评估。用 `bash scripts/math_formal.sh full` 加入基线和消融。矩阵中的 pilot 是独立校准训练，沿用正式参数。
 
+### 单种子正式实验
+
+用 `bash scripts/math_formal.sh plan --seed 42` 预览，用 `bash scripts/math_formal.sh main --seed 42` 启动。省略种子时沿用三种子矩阵。每个种子先独立训练 Pilot，在开发集用配对收益确定哪些宏动作有帮助，再按这些动作的召回率选择结构权重和相似度阈值。D 用选出的参数从头训练，使用独立的检查点和记忆库。校准结果保存在正式目录下的 `outputs/math/pilot/42/dev/selection.json`。没有有效正例时保留默认值。直接启动 D 的试跑请使用独立的日志、模型检查点和输出目录。
+
 ### 20 轮单卡 MATH 试跑
 
 ~~~bash
