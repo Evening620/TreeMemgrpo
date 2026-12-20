@@ -1,11 +1,16 @@
 import bisect
 import math
+import os
 import random
-from collections import deque
+from collections import Counter, deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import torch
 
+from treemem.evaluators.judge import Judge
 from treemem.models.frozen import Exhausted
+from treemem.tools.sandbox import Sandbox
 from treemem.tree.credit import Edge, Node, credit, group_credit
 
 
@@ -54,9 +59,43 @@ class Explorer:
         self.m = run.meter
         self.count = 0
         self.reserved = 0
+        self.pending = []
+        self.executor = None
+
+    @contextmanager
+    def overlap_rewards(self):
+        # Only finalized MATH leaves are independent of later BFS decisions.
+        # Use a separate tool counter. Resolve in traversal order before credit.
+        judge = self.run.judge
+        if not (
+            self.c.domain == "math"
+            and self.c.sandbox.backend == "seccomp"
+            and type(judge) is Judge
+            and judge.split == "train"
+            and os.getenv("TREEMEM_OVERLAP_JUDGE", "1") == "1"
+        ):
+            yield
+            return
+        tools = Counter()
+        worker = Judge(Sandbox(self.c, tools), judge.labels, judge.split)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            self.executor, self.worker = pool, worker
+            try:
+                yield
+                if self.pending:
+                    report = getattr(self.m, "report", None)
+                    if report:
+                        report(f"等待判题={sum(not f.done() for _, f in self.pending)}")
+                for leaf, result in self.pending:
+                    leaf.value = result.result()
+                self.m["tools"] += tools["tools"]
+            finally:
+                self.executor = None
+                self.pending.clear()
 
     def node(self, s, parent=None):
         self.count += 1
+        self.m["nodes"] = self.count
         return Node(
             self.count,
             s,
@@ -69,9 +108,20 @@ class Explorer:
         if not s.terminal:
             s.terminal = reason
         self.m["autonomous" if s.terminal == "stop" else "forced"] += 1
-        n.value = self.run.judge.reward(s, self.c)
+        if self.executor is not None and s.valid:
+            self.pending.append((n, self.executor.submit(self.worker.reward, s, self.c)))
+        else:
+            n.value = self.run.judge.reward(s, self.c)
 
     def expand(self, n, root=False, reuse=False):
+        children = self._expand(n, root, reuse)
+        self.m["expanded"] += 1
+        report = getattr(self.m, "report", None)
+        if report:
+            report(f"节点={n.id} 路径成本={n.state.cost} 新分支={len(children)}")
+        return children
+
+    def _expand(self, n, root=False, reuse=False):
         r, t, m = self.run, self.t, self.m
         s = n.state
         if s.terminal or m["atomic"] >= t.tree_calls:
@@ -128,13 +178,18 @@ class Explorer:
             )
         p = d.distribution(d.old)
         children = []
-        for i in picks:
+        for branch, i in enumerate(picks, 1):
             action = d.ids[i]
             child = s.clone()
+            if getattr(m, "report", None):
+                m.active_branch = f"节点={n.id} 分支={branch}/{len(picks)} 动作={action}"
             try:
                 r.advance(child, action, t.depth, commit=True)
             except Exhausted:
                 child.terminal = "budget"
+            finally:
+                if getattr(m, "report", None):
+                    m.active_branch = ""
             new = self.node(child, n)
             roles = tuple(child.roles()[len(s.roles()) :])
             n.edges.append(Edge(i, action, new, math.log(float(p[i])), child.cost - s.cost, roles))
@@ -146,12 +201,13 @@ class Explorer:
         if method == "eah":
             root = self.node(start.clone())
             queue = deque([root])
-            while queue:
-                node = queue.popleft()
-                self.reserved = sum(
-                    max(0, self.t.depth - n.state.cost) for n in queue if not n.state.terminal
-                )
-                queue.extend(self.expand(node, node is root))
+            with self.overlap_rewards():
+                while queue:
+                    node = queue.popleft()
+                    self.reserved = sum(
+                        max(0, self.t.depth - n.state.cost) for n in queue if not n.state.terminal
+                    )
+                    queue.extend(self.expand(node, node is root))
             credit(root, history, self.t.leaf)
             roots = [root]
         else:

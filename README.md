@@ -43,6 +43,10 @@ bash scripts/math_formal.sh main
 
 用 `bash scripts/math_formal.sh plan --seed 42` 预览，用 `bash scripts/math_formal.sh main --seed 42` 启动。省略种子时沿用三种子矩阵。每个种子先独立训练 Pilot，在开发集用配对收益确定哪些宏动作有帮助，再按这些动作的召回率选择结构权重和相似度阈值。D 用选出的参数从头训练，使用独立的检查点和记忆库。校准结果保存在正式目录下的 `outputs/math/pilot/42/dev/selection.json`。没有有效正例时保留默认值。直接启动 D 的试跑请使用独立的日志、模型检查点和输出目录。
 
+训练时可用 `tail -F train_seed42.log` 查看逐题日志（假设启动时重定向到这个文件）。每次生成和节点处理完成后立即打印，长任务默认每 15 秒补报一次。用 `TREEMEM_PROGRESS_SECONDS=30` 调整补报间隔，设为 0 关闭训练进度输出。生成调用按请求计数，含执行中的请求，分母是预算上限。树会动态增长，节点数显示已处理数和当前已建数。每个进程独立估算时间，首题结束后用平均题耗时估算，首轮结束后用完整轮耗时估算当前训练阶段，不含后续校准或其他阶段。续训后重新计时。
+
+MATH 的 EAH 训练使用 seccomp 时默认让已结束分支的判题与后续探索重叠。判题仍按遍历顺序汇总。CPU 资源紧张或需对照串行判题时可设 `TREEMEM_OVERLAP_JUDGE=0`。在 `logs/math/<阶段>/<种子>/rounds.jsonl` 查看每轮采样吞吐量 `sampling_tokens_per_second`（输出 token 数除以各题采样耗时之和）和主进程 PyTorch 显存峰值 `peak_allocated_gib`、`peak_reserved_gib`。
+
 ### 20 轮单卡 MATH 试跑
 
 ~~~bash

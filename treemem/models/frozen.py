@@ -199,7 +199,7 @@ class Frozen:
                     raise
                 time.sleep(2**attempt)
 
-    @torch.no_grad()
+    @torch.inference_mode()
     def batch(self, pairs):
         cfg = self.cfg
         msgs = [
@@ -263,6 +263,9 @@ class Frozen:
             self.meter.charge("output", o)
             self.meter["retries"] += retry
         self.meter.check()
+        report = getattr(self.meter, "report", None)
+        if report:
+            report(f"生成完成 用时={time.perf_counter() - begin:.1f}s")
         return [r[0].strip() for r in rows]
 
     def __call__(self, system, data):

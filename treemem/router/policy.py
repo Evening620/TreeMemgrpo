@@ -54,6 +54,10 @@ class Decision:
             torch.tensor([self.allowed], device=device),
             self.fixed,
         )
+        # Sampling remains on CPU. Copy both distributions in one device sync.
+        if p.is_cuda:
+            joined = torch.cat((p[0], u[0])).cpu()
+            return joined[: p.size(1)], joined[p.size(1) :]
         return p[0].cpu(), u[0].cpu()
 
     def distribution(self, p):

@@ -17,6 +17,7 @@ from treemem.memory.validation import validate
 from treemem.runtime import Runtime
 from treemem.training.checkpoint import identity, load, path, save
 from treemem.training.loss import loss
+from treemem.training.progress import TrainingProgress
 from treemem.tree.explore import Explorer
 
 
@@ -55,7 +56,7 @@ def update(r, groups, opt, sched, scaler, world):
                 ):
                     objective, h = loss(roots, r.net, c)
                 scaler.scale(objective / len(groups)).backward()
-                totals.append([float(objective.detach()), float(h)])
+                totals.append(torch.stack((objective.detach(), h.detach())))
         if t.distributed and world.num_processes > 1:
             for p in r.net.parameters():
                 dist.all_reduce(p.grad)
@@ -67,9 +68,11 @@ def update(r, groups, opt, sched, scaler, world):
         scaler.step(opt)
         scaler.update()
         sched.step()
+    # A single host transfer for detached metrics instead of synchronizing each tree.
+    totals = torch.stack(totals).cpu().double().numpy()
     return dict(
-        loss=float(np.mean([x[0] for x in totals])),
-        entropy=float(np.mean([x[1] for x in totals])),
+        loss=float(np.mean(totals[:, 0])),
+        entropy=float(np.mean(totals[:, 1])),
         grad=float(norm),
     )
 
@@ -126,7 +129,11 @@ def train(c, resume):
     size = t.batch * t.accumulate
     if size % state.num_processes:
         raise ValueError("global batch must divide evenly across workers")
+    progress = TrainingProgress(c, state.process_index, state.num_processes, step)
     for step in range(step + 1, t.rounds + 1):
+        progress.begin(step)
+        if state.device.type == "cuda":
+            torch.cuda.reset_peak_memory_stats(state.device)
         keys = sampler.sample(sorted(train_set.tasks), size)
         r.switch(train_set)
         r.net.eval()
@@ -134,14 +141,16 @@ def train(c, resume):
         current = r.net
         r.net = old
         local = []
-        for task in keys[state.process_index :: state.num_processes]:
+        for index, task in enumerate(keys[state.process_index :: state.num_processes], 1):
             seed_all(int(digest([c.seed, step, task])[:8], 16))
             r.meter.reset(t.tree_calls, t.tokens)
             begin = time.perf_counter()
             if state.device.type == "cuda":
                 ev = torch.cuda.Event(enable_timing=True)
                 ev.record()
-            roots = Explorer(r).sample(r.start(task), history)
+            label = f"题{index}/{progress.count} {task[:10]}"
+            with progress.monitor(r.meter, label, index):
+                roots = Explorer(r).sample(r.start(task), history)
             metrics = dict(r.meter)
             metrics["recommendations"] = r.meter.events
             metrics["leaf_rewards"] = [
@@ -170,7 +179,9 @@ def train(c, resume):
                 variance=float(np.var(adv)) if adv else 0.0,
                 version=r.lib.version,
             )
+            progress.finish_task(index, metrics)
             local.append((roots, metrics))
+        progress.log("采样结束，更新策略")
         r.net = current.train()
         del old
         if t.distributed:
@@ -256,8 +267,14 @@ def train(c, resume):
                     )
                 r.meter.reset()
                 seed_all(c.seed + step)
-                r.lib, decisions = validate(
-                    r, subset, proposals, log / "pairs" / str(step), failure_batch=failure_batch
+                with progress.monitor(
+                    r.meter, f"宏动作验证 候选={len(proposals)} 题数={len(subset)}"
+                ):
+                    r.lib, decisions = validate(
+                        r, subset, proposals, log / "pairs" / str(step), failure_batch=failure_batch
+                    )
+                progress.log(
+                    f"验证完成 调用={r.meter['calls']} 入库={sum(x['accepted'] for x in decisions)}"
                 )
                 stats["registered"] = sum(row["accepted"] for row in decisions)
                 for x in decisions:
@@ -298,7 +315,11 @@ def train(c, resume):
                 from treemem.inference.evaluate import evaluate_one
 
                 r.switch(dev)
-                scores = [evaluate_one(r, k)["score"] for k in sorted(dev.tasks)[: t.dev_size]]
+                scores = []
+                dev_keys = sorted(dev.tasks)[: t.dev_size]
+                for j, key in enumerate(dev_keys, 1):
+                    progress.log(f"开发集评测 {j}/{len(dev_keys)}")
+                    scores.append(evaluate_one(r, key)["score"])
                 stats["dev"] = float(np.mean(scores))
             r.switch(train_set)
             stats.update(
@@ -308,7 +329,16 @@ def train(c, resume):
                 screening=screening,
                 update=update_seconds,
                 sampling=sum(x["seconds"] for x in rows),
+                sampling_calls=sum(x.get("calls", 0) for x in rows),
+                sampling_output_tokens=sum(x.get("output_tokens", 0) for x in rows),
+                round_seconds_before_save=time.monotonic() - progress.round_start,
             )
+            stats["sampling_tokens_per_second"] = stats["sampling_output_tokens"] / max(
+                1e-9, stats["sampling"]
+            )
+            if state.device.type == "cuda":
+                stats["peak_reserved_gib"] = torch.cuda.max_memory_reserved(state.device) / 2**30
+                stats["peak_allocated_gib"] = torch.cuda.max_memory_allocated(state.device) / 2**30
             record(log / "rounds.jsonl", step=step, **stats)
             for key, v in stats.items():
                 writer.add_scalar(key, v, step)
@@ -317,6 +347,10 @@ def train(c, resume):
         if refresh:
             r.lib = broadcast(r.lib)
         state.wait_for_everyone()
+        peak = ""
+        if state.device.type == "cuda":
+            peak = f"显存峰值(预留)={torch.cuda.max_memory_reserved(state.device) / 2**30:.2f}GiB"
+        progress.finish_round(history, peak)
     if state.is_main_process:
         writer.close()
     r.world.close()

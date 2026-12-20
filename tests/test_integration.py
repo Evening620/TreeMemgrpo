@@ -174,3 +174,34 @@ def test_one_commit_for_two_candidates():
     r.world = SimpleNamespace(commit=commit)
     infer(r, s)
     assert commands == ["C"]
+
+
+def test_overlap_preserves_leaf_rewards_and_budget(monkeypatch):
+    from treemem.evaluators.judge import Judge
+
+    class TestBox:
+        def __init__(self, c, meter):
+            self.meter = meter
+
+        def run(self, mode, values):
+            assert mode == "equiv"
+            self.meter["tools"] += 1
+            return {"result": int(values[0]) == int(values[1])}
+
+    monkeypatch.setattr("treemem.tree.explore.Sandbox", TestBox)
+
+    def evaluate(overlap):
+        monkeypatch.setenv("TREEMEM_OVERLAP_JUDGE", overlap)
+        r = toy()
+        r.c.sandbox.backend = "seccomp"
+        r.judge = Judge(TestBox(r.c, r.meter), {"k": {"answer": "02"}}, "train")
+        e = Explorer(r)
+        leaves = [e.node(State("k", "math", "q", answer=rf"\boxed{{{i}}}", cost=2)) for i in (1, 2)]
+        with e.overlap_rewards():
+            for leaf in leaves:
+                e.finish(leaf, "stop")
+        return [n.value for n in leaves], r.meter["tools"], r.meter["calls"]
+
+    serial = evaluate("0")
+    assert serial[0][0] == 0 and serial[0][1] > 0 and serial[1:] == (2, 0)
+    assert evaluate("1") == serial

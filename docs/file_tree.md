@@ -121,7 +121,8 @@ TreeMem-GRPO/
 │   ├── test_modelscope_labels.py
 │   ├── test_policy.py
 │   ├── test_protocol.py
-│   └── test_server.py
+│   ├── test_server.py
+│   └── test_training_progress.py
 ├── treemem/
 │   ├── agents/
 │   │   ├── prompts/
@@ -188,6 +189,7 @@ TreeMem-GRPO/
 │   │   ├── __init__.py
 │   │   ├── checkpoint.py
 │   │   ├── loss.py
+│   │   ├── progress.py
 │   │   └── trainer.py
 │   ├── tree/
 │   │   ├── __init__.py
