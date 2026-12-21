@@ -18,6 +18,7 @@ from treemem.runtime import Runtime
 from treemem.training.checkpoint import identity, load, path, save
 from treemem.training.loss import loss
 from treemem.training.progress import TrainingProgress
+from treemem.training.sampling import unique_batches
 from treemem.tree.explore import Explorer
 
 
@@ -77,7 +78,7 @@ def update(r, groups, opt, sched, scaler, world):
     )
 
 
-def train(c, resume):
+def train(c, resume, *, stop_after=None):
     from datetime import timedelta
 
     if c.get("checkpoint_source"):
@@ -129,12 +130,19 @@ def train(c, resume):
     size = t.batch * t.accumulate
     if size % state.num_processes:
         raise ValueError("global batch must divide evenly across workers")
+    batches = None
+    if t.get("without_replacement", False):
+        batches = unique_batches(train_set.tasks, c.seed, size, t.rounds)
     progress = TrainingProgress(c, state.process_index, state.num_processes, step)
-    for step in range(step + 1, t.rounds + 1):
+    # Segment the loop without changing the full-run optimizer schedule.
+    end = t.rounds if stop_after is None else stop_after
+    if not step <= end <= t.rounds:
+        raise ValueError("invalid training boundary")
+    for step in range(step + 1, end + 1):
         progress.begin(step)
         if state.device.type == "cuda":
             torch.cuda.reset_peak_memory_stats(state.device)
-        keys = sampler.sample(sorted(train_set.tasks), size)
+        keys = batches[step - 1] if batches else sampler.sample(sorted(train_set.tasks), size)
         r.switch(train_set)
         r.net.eval()
         old = copy.deepcopy(r.net).requires_grad_(False)
@@ -195,6 +203,9 @@ def train(c, resume):
             for p in r.net.parameters():
                 dist.broadcast(p.data, 0)
         global_step += epochs
+        if batches is not None and state.is_main_process:
+            progress.log(f"Router 更新完成 累计更新={global_step} 本轮题数={len(keys)}")
+            stats["router_updates"] = global_step
         update_seconds = time.monotonic() - begin
         rows = sum(gather([x[1] for x in local]), [])
         history = float(np.mean([x["value"] for x in rows]))
@@ -339,11 +350,38 @@ def train(c, resume):
             if state.device.type == "cuda":
                 stats["peak_reserved_gib"] = torch.cuda.max_memory_reserved(state.device) / 2**30
                 stats["peak_allocated_gib"] = torch.cuda.max_memory_allocated(state.device) / 2**30
+            if c.domain == "math" and c.model.template == "math-v4":
+                for name in (
+                    "verify_opportunities",
+                    "eligible_stop_sum",
+                    "verify_probability_sum",
+                    "handoffs",
+                    "recovery_success_leaves",
+                    "repair_success_leaves",
+                    "rewarded_edges",
+                    "recovery_bonus_weighted",
+                ):
+                    stats[name] = sum(row.get(name, 0) for row in rows)
+                n = stats["verify_opportunities"]
+                rates = (
+                    f"STOP={stats['eligible_stop_sum'] / n:.3f} V={stats['verify_probability_sum'] / n:.3f}"
+                    if n
+                    else "无可比较状态"
+                )
+                progress.log(
+                    f"V可选={n} {rates} 错误传递={stats['handoffs']} 恢复叶子={stats['recovery_success_leaves']} 纠错叶子={stats['repair_success_leaves']} 辅助奖励加权和={stats['recovery_bonus_weighted']:.5f}"
+                )
             record(log / "rounds.jsonl", step=step, **stats)
             for key, v in stats.items():
                 writer.add_scalar(key, v, step)
             writer.flush()
             save(r, opt, sched, step, history, sampler, global_step, scaler, failure_pool=failures)
+            interval = t.get("rounds_per_group", 0)
+            if interval and step % interval == 0:
+                progress.log(
+                    f"已保存 第{step // interval}/{t.rounds // interval}组 "
+                    f"训练题数={step * size}/{t.rounds * size} Router更新={global_step}"
+                )
         if refresh:
             r.lib = broadcast(r.lib)
         state.wait_for_everyone()

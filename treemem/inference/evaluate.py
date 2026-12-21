@@ -82,7 +82,7 @@ def evaluate_one(r, key, probes=None):
     return dict(**row, latency=latency, costs=costs, retrieval=m.events)
 
 
-def evaluate(c, a):
+def evaluate(c, a, *, milestone=None):
     seed_all(c.seed)
 
     data = Split(c, a.split)
@@ -97,7 +97,18 @@ def evaluate(c, a):
     if c.method in LEARNED:
         source = a.source or c.get("checkpoint_source", c.name)
         ck = load(r, source)
-        if ck["step"] != ck["config"]["train"]["rounds"]:
+        if milestone is not None:
+            interval = c.train.get("rounds_per_group", 0)
+            if (
+                not interval
+                or not 0 < milestone <= c.train.rounds
+                or milestone % interval
+                or ck["step"] != milestone
+                or ck["global_step"] != milestone
+                or ck["config_hash"] != info["config_hash"]
+            ):
+                raise ValueError("unexpected evaluation checkpoint")
+        elif ck["step"] != ck["config"]["train"]["rounds"]:
             raise ValueError("incomplete training")
         info.update(training=ck["config_hash"], source=source, step=ck["step"])
         if (
@@ -130,7 +141,10 @@ def evaluate(c, a):
     done = {x["task"] for x in map(json.loads, output.open())} if output.exists() else set()
     for key in data.tasks:
         if key not in done:
+            if milestone is not None:
+                print(f"AIME25 step={milestone} 评测 {len(done) + 1}/{len(data.tasks)}", flush=True)
             record(output, **evaluate_one(r, key))
+            done.add(key)
     r.world.close()
     submitted = set()
     failures = 0

@@ -11,6 +11,8 @@ import torch
 from torch.nn.functional import normalize
 from transformers import AutoModel, AutoModelForCausalLM, AutoTokenizer
 
+from treemem.models.continuation import generate_math
+
 
 class Exhausted(Exception):
     """A request cannot fit the remaining task budget."""
@@ -149,6 +151,9 @@ class Frozen:
     def state(self, s, depth, steps):
         text = s.prompt() + "\nDecide the next routing action."
         h = self.encode([text], "state")[0]
+        # Keep budget and validity features on their original, interpretable scales.
+        if self.cfg.get("normalize_state", False):
+            h = normalize(h.float(), dim=-1)
         return torch.cat(
             [
                 h,
@@ -200,7 +205,7 @@ class Frozen:
                 time.sleep(2**attempt)
 
     @torch.inference_mode()
-    def batch(self, pairs):
+    def batch(self, pairs, *, math_request=None):
         cfg = self.cfg
         msgs = [
             [
@@ -226,6 +231,45 @@ class Frozen:
         if max(lengths) > cfg.context:
             self.meter["context_overflow"] += 1
             raise Exhausted("agent context overflow")
+        if math_request is not None:
+            if self.net is None or len(lengths) != 1:
+                raise ValueError("math-v3 requires one local HF request")
+            role, path_room, tail = math_request
+            eos = self.net.generation_config.eos_token_id
+            stops = set(eos if isinstance(eos, (list, tuple)) else [eos])
+            stops.add(self.tok.eos_token_id)
+
+            def generate(prefix, limit):
+                ids = torch.tensor([prefix], dtype=torch.long, device=self.device)
+                output = self.net.generate(
+                    input_ids=ids,
+                    attention_mask=torch.ones_like(ids),
+                    max_new_tokens=limit,
+                    do_sample=cfg.temperature > 0,
+                    temperature=cfg.temperature or 1.0,
+                    top_p=cfg.top_p,
+                    pad_token_id=self.tok.pad_token_id,
+                )
+                return output[0, len(prefix) :].tolist()
+
+            begin = time.perf_counter()
+            raw = generate_math(
+                self.meter,
+                cfg,
+                role,
+                x.input_ids[0].tolist(),
+                generate,
+                lambda ids: self.tok.decode(ids, skip_special_tokens=True),
+                stops,
+                path_room,
+                tail,
+            )
+            elapsed = time.perf_counter() - begin
+            self.meter["agent_seconds"] += elapsed
+            report = getattr(self.meter, "report", None)
+            if report:
+                report(f"生成完成 用时={elapsed:.1f}s")
+            return [raw]
         self.meter.check(len(lengths), sum(lengths) + len(lengths) * cfg.generation)
         self.meter["calls"] += len(lengths)
         begin = time.perf_counter()

@@ -32,7 +32,7 @@ def loss(roots, net, c):
             value = (
                 logp * e.advantage
                 if c.method == "puppeteer"
-                else clipped(ratio, e.advantage, c.train.clip)
+                else clipped(ratio, e.advantage + e.recovery_bonus, c.train.clip)
             )
             total = total - e.weight * value
             regularizer = regularizer + e.weight * entropy[j]

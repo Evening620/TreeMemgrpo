@@ -183,11 +183,13 @@ class Explorer:
             child = s.clone()
             if getattr(m, "report", None):
                 m.active_branch = f"节点={n.id} 分支={branch}/{len(picks)} 动作={action}"
+            m.sibling_calls = self.reserved + (len(picks) - branch) * max_cost
             try:
                 r.advance(child, action, t.depth, commit=True)
             except Exhausted:
                 child.terminal = "budget"
             finally:
+                m.sibling_calls = 0
                 if getattr(m, "report", None):
                     m.active_branch = ""
             new = self.node(child, n)
@@ -209,6 +211,14 @@ class Explorer:
                     )
                     queue.extend(self.expand(node, node is root))
             credit(root, history, self.t.leaf)
+            if (
+                self.c.domain == "math"
+                and self.c.model.template == "math-v4"
+                and self.run.judge.split == "train"
+            ):
+                from treemem.training.recovery import credit_recoveries
+
+                credit_recoveries(root, self.run.judge, self.m)
             roots = [root]
         else:
             roots = []

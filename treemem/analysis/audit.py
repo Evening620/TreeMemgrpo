@@ -33,9 +33,16 @@ def recall(trace, good, k):
     )
 
 
-def snapshots(r):
+def snapshots(r, dev_limit=None):
     m = r.c.memory
-    for key in sorted(r.data.tasks):
+    keys = sorted(r.data.tasks)
+    if dev_limit is not None:
+        if r.data.split != "dev" or dev_limit < 1:
+            raise ValueError("only development calibration can be limited")
+        keys = keys[-dev_limit:]
+    for index, key in enumerate(keys, 1):
+        if dev_limit is not None:
+            print(f"Pilot calibration {index}/{len(keys)}", flush=True)
         seed_all(int(digest([key, r.c.seed])[:8], 16))
         states = []
         rollout(r, r.start(key), capture=states)
@@ -55,9 +62,11 @@ def snapshots(r):
             yield s, good, evidence
 
 
-def audit(c, tune=False):
+def audit(c, tune=False, *, dev_limit=None):
     split = "dev" if tune else "audit"
     data = Split(c, split)
+    if dev_limit is not None and (not tune or len(data.tasks) < dev_limit + c.train.dev_size):
+        raise ValueError("quick calibration requires separate dev questions")
     r = Runtime(c, data, "cuda" if torch.cuda.is_available() else "cpu")
     load(r)
     r.net.eval().requires_grad_(False)
@@ -94,7 +103,7 @@ def audit(c, tune=False):
     c.memory = m
     scores = {}
     r.meter.reset()
-    for index, (s, good, evidence) in enumerate(snapshots(r) if base.items else ()):
+    for index, (s, good, evidence) in enumerate(snapshots(r, dev_limit) if base.items else ()):
         eligible = len(set(s.roles()[:-1])) > 1
         ref = {}
         retrieve(base, s, c.train.depth - s.cost, r.enc, m, trace=ref)

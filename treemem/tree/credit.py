@@ -36,6 +36,7 @@ class Edge:
     calls: tuple = ()
     advantage: float = 0.0
     weight: float = 0.0
+    recovery_bonus: float = 0.0
 
     @property
     def id(self):

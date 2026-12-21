@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, create_model
 
+import treemem.agents.recovery as recovery
+from treemem.agents.math_format import adapt, calculation_source, canonical_answer, unfence
 from treemem.evaluators.judge import boxed, matrix
 from treemem.tools.sandbox import patch
 
@@ -297,16 +299,51 @@ class Pool:
     def __init__(self, c, agent, weak, box, oracles):
         self.cfg, self.agent, self.weak, self.box, self.oracles = c, agent, weak, box, oracles
 
-    def call(self, s, r, boundary=""):
+    def call(self, s, r, boundary="", *, depth=None, tail=0):
         check(r in legal(s), "illegal role")
         key = s.domain + r
         data = payload(s, r)
         model = self.weak if r == self.cfg.weak else self.agent
-        raw = model(prompt(s.domain, r), data)
-        s.cost += 1
-        self.box.meter["atomic"] += 1
+        adapted = s.domain == "math" and self.cfg.model.template == "math-v2"
+        v4 = s.domain == "math" and self.cfg.model.template == "math-v4"
+        v3 = v4 or (s.domain == "math" and self.cfg.model.template == "math-v3")
+        issue = previous = None
+        if v4:
+            previous = recovery.handoff(s.history, r)
+            if previous:
+                data["previous_failure"] = previous
+                self.box.meter["handoffs"] += 1
+        if adapted or v3:
+            if r == "N":
+                data["output_format"] = (
+                    "One compact JSON object only, no Markdown. Use short numbered steps "
+                    "with string values. Finish within 900 tokens. Escape LaTeX backslashes "
+                    r'in JSON. Shape: {"steps":{"1":"..."},"final_answer":"\\boxed{...}"}'
+                )
+            elif r == "C":
+                data["output_format"] = (
+                    "Plain Python only. Define def solve(): and return the exact value. No print or Markdown."
+                )
+        before = self.box.meter["output_tokens"]
+        spent = 1
+        if v3:
+            m = self.box.meter
+            prev = m["calls"]
+            room = (self.cfg.train.depth if depth is None else depth) - s.cost
+            raw = model.batch([(prompt(s.domain, r), data)], math_request=(r, room, tail))[0]
+            spent = m["calls"] - prev
+            m["calls_" + r] += spent
+        else:
+            raw = model(prompt(s.domain, r), data)
+        if adapted:
+            self.box.meter["calls_" + r] += 1
+            if self.box.meter["output_tokens"] - before >= self.cfg.model.generation:
+                self.box.meter["at_limit_" + r] += 1
+        s.cost += spent
+        self.box.meter["atomic"] += spent
         candidate = s.clone()
         candidate.feedback = ""
+        stage = "sentinel"
         try:
             if raw in (
                 "NEED_REDESIGN",
@@ -317,12 +354,28 @@ class Pool:
             ):
                 raise ValueError(raw)
             x = raw
-            if key in schemas:
-                obj = json.loads(raw)
+            stage = "schema"
+            if adapted and r == "C":
+                stage = "source"
+                x = calculation_source(raw)
+            if v3:
+                stage = "source" if r == "C" else "schema"
+                x = adapt(r, raw, schemas.get(key), self.box.meter)
+            elif key in schemas:
+                obj = json.loads(unfence(raw, "json") if adapted else raw)
                 if key == "codeV":
                     x = [t.model_dump() for t in schemas[key].validate_python(obj)]
                 else:
                     x = schemas[key].model_validate(obj).model_dump()
+            if adapted and r in ("N", "R"):
+                stage = "answer"
+                target = x if r == "N" else x["replacements"]
+                if "final_answer" in target:
+                    old = target["final_answer"]
+                    target["final_answer"] = canonical_answer(old)
+                    if target["final_answer"] != old:
+                        self.box.meter["reboxed_" + r] += 1
+            stage = "sandbox" if r == "C" else "state"
             if s.domain == "math":
                 math(candidate, r, x, self.box)
             elif s.domain == "code":
@@ -332,6 +385,16 @@ class Pool:
             s.__dict__.update(candidate.__dict__)
             success = True
         except (ValueError, KeyError, TypeError, SyntaxError, IndexError) as e:
+            if v4:
+                issue = recovery.failure(r, stage, e, candidate)
+            if adapted or v3:
+                reason = "json" if isinstance(e, json.JSONDecodeError) else stage
+                self.box.meter["invalid_" + r + "_" + reason] += 1
+                report = getattr(self.box.meter, "report", None)
+                if report:
+                    report(
+                        f"无效调用 角色={r} 原因={reason} {str(e).splitlines()[0][:100] if str(e) else ''}"
+                    )
             self.box.meter["invalid_calls"] += 1
             s.feedback = str(e)[:600]
             success = False
@@ -345,4 +408,8 @@ class Pool:
                 ok=success,
             )
         )
+        if v3:
+            s.history[-1]["model_calls"] = spent
+        if v4:
+            recovery.annotate(s, r, issue, previous, self.box.meter)
         return success

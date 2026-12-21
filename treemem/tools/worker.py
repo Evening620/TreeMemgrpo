@@ -105,6 +105,8 @@ def run(req):
         from math_verify import parse, verify
 
         a, b = [parse("$" + s + "$", parsing_timeout=2) for s in req["values"]]
+        if req.get("require_parsed") and not (a and b):
+            return None
         return bool(a and b and verify(a, b))
     code = compile(req["source"], "<submission>", "exec")
     if req["mode"] == "compile":

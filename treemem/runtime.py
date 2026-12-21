@@ -108,6 +108,10 @@ class Runtime:
             c.train.fixed_stop,
         )
         d.old, d.act = d.predict(self.net)
+        if c.domain == "math" and c.model.template == "math-v4" and s.valid and "V" in ids:
+            m["verify_opportunities"] += 1
+            m["verify_probability_sum"] += float(d.old[ids.index("V")])
+            m["eligible_stop_sum"] += float(d.old[-1])
         m["routes"] += 1
         m["stop_sum"] += float(d.old[-1])
         return d
@@ -125,7 +129,11 @@ class Runtime:
         completed = True
         for i, r in enumerate(macro.roles):
             if r not in legal(s) or not self.pool.call(
-                s, r, f"{macro.id}/{i + 1}/{len(macro.roles)}"
+                s,
+                r,
+                f"{macro.id}/{i + 1}/{len(macro.roles)}",
+                depth=depth,
+                tail=len(macro.roles) - i - 1,
             ):
                 m["macro_aborts"] += 1
                 completed = False
@@ -139,7 +147,7 @@ class Runtime:
             m["repaired"] += int(
                 completed
                 and s.valid
-                and s.cost - before == len(macro.roles)
+                and s.cost - before >= len(macro.roles)
                 and (s.domain != "math" or s.fields.get("V", {}).get("verdict") == "PASS")
             )
         return completed
@@ -163,4 +171,4 @@ class Runtime:
             self.meter.update(dict(invalid_calls=1, atomic=1))
             s.cost += 1
         else:
-            self.pool.call(s, a)
+            self.pool.call(s, a, depth=depth)
