@@ -12,3 +12,5 @@ logs/
 outputs/
 checkpoints/
 results/
+/.autodl/
+/.pilot-deps*/

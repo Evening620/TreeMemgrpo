@@ -2,6 +2,37 @@
 
 先看成功轨迹里能否找到跨题复现的角色片段，再检查强制执行一段是否有益，最后分别测部署记忆和树训练。复用仓库的五个原子角色、合法动作、终局判题、两头路由器、Explorer 和 GRPO 损失。所有结果单独保存，原有训练脚本和检查点不变。
 
+## 服务器检查和缺失项下载
+
+进入解压后的项目根目录并激活 Python 环境。下面假设沿用 AutoDL 旧数据盘，换路径时修改第一行。先执行检查，模型和数据无缺失时可跳过下载。检查不会启动训练。
+
+```bash
+export ROOT=/root/autodl-tmp/treemem-math
+export MODEL_DIR="$ROOT/models" DATA_DIR="$ROOT/data" HF_HOME="$ROOT/hf"
+export MATH_SANDBOX=seccomp
+nvidia-smi
+df -h .
+python -m pip check
+python -m pilot.server check math
+python -m pilot.server check code
+```
+
+缺依赖时，使用 Python 3.11/3.12 和项目兼容的 PyTorch 环境，执行 `python -m pip install -r requirements.txt`。默认检查模型文件、分片长度、抽样题目和标签，并实际调用所选沙箱。若服务器禁止 Docker，只能先验证数学。以下按需分别执行。
+
+```bash
+unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE
+python -m pilot.server models --source modelscope
+# 模型源备选
+python -m pilot.server models --source hf
+python -m pilot.server data math
+python -m pilot.server data code
+docker build -t treemem-sandbox:1 treemem/tools
+python -m pilot.server check math --load
+python -m pilot.server check code --load
+```
+
+模型下载复用通过检查的本地模型，并将新增版本合并到 MODEL_DIR/lock.json。数据下载使用仓库的完整预处理，数学走 ModelScope，编程走 Hugging Face。已有 manifest 时仅校验。如已有数据损坏，请改用新的 DATA_DIR 重建。不要并发运行两个下载命令。`--load` 在当前可见的 GPU 上同时加载三个模型、编码并生成最多 4 个 token，会占用显存，不执行训练。
+
 ## 从哪里开始
 
 服务器压缩包解压后进入 `treemem-pilot`，使用完整仓库时进入项目根目录。用已有的 TreeMem Python 3.11/3.12 环境运行。新环境安装 `python -m pip install -r requirements.txt`。默认单进程、本地 Hugging Face、BF16。模型沿用正式数学实验的 Qwen3-4B-Instruct-2507、Qwen3-4B-Base 和 Qwen3-Embedding-0.6B。可以用 `AGENT_MODEL_ID`、`ROUTER_MODEL_ID`、`EMBEDDING_MODEL_ID` 改成模型目录或模型 ID。
